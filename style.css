@@ -67,6 +67,12 @@ nav.social {
   gap: 14px;
 }
 
+.back, .back:hover, .back:active, .back:focus, .back:visited {
+  color: inherit;
+  text-decoration: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
 .back {
   display: inline-flex;
   align-items: center;
