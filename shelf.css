@@ -327,27 +327,30 @@ body { overflow-x: hidden; }
   touch-action: none;
   user-select: none;
   -webkit-user-select: none;
+  transform: rotate(var(--tilt, 0deg));
   transition: box-shadow .15s ease, transform .15s ease;
 }
 .wallart.dragging {
   z-index: 3;
   cursor: grabbing;
-  transform: scale(1.03);
+  transform: rotate(var(--tilt, 0deg)) scale(1.03);
   box-shadow: 0 14px 26px -8px rgba(60, 40, 20, .45);
 }
 .wallart img { display: block; width: 100%; height: 100%; object-fit: cover; }
 /* gallery wall: 4 on each side. left/right offsets are measured from the
    bookcase's outer edges; top from its top. */
-.wallart[data-key=sunset]      { right: calc(100% + 40px);  top: 0;     width: 150px; height: 200px; }
-.wallart[data-key=prince]      { right: calc(100% + 214px); top: 50px;  width: 120px; height: 160px; }
-.wallart[data-key=nightbeach]  { right: calc(100% + 40px);  top: 236px; width: 170px; height: 128px; }
-.wallart[data-key=ninestories] { right: calc(100% + 236px); top: 250px; width: 105px; height: 140px; }
-.wallart[data-key=stars]       { left: calc(100% + 40px);   top: 10px;  width: 180px; height: 135px; }
-.wallart[data-key=childhood]   { left: calc(100% + 244px);  top: 30px;  width: 115px; height: 153px; }
-.wallart[data-key=reading]     { left: calc(100% + 40px);   top: 196px; width: 150px; height: 113px; }
-.wallart[data-key=hearts]      { left: calc(100% + 206px);  top: 232px; width: 150px; height: 113px; }
+/* gallery wall, loosely scattered: 4 on each side with small tilts.
+   left/right offsets are from the bookcase's outer edges, top from its top. */
+.wallart[data-key=sunset]      { right: calc(100% + 46px);  top: -12px; width: 150px; height: 200px; --tilt: -1.5deg; }
+.wallart[data-key=prince]      { right: calc(100% + 226px); top: 74px;  width: 120px; height: 160px; --tilt: 2deg; }
+.wallart[data-key=nightbeach]  { right: calc(100% + 72px);  top: 268px; width: 170px; height: 128px; --tilt: 1deg; }
+.wallart[data-key=ninestories] { right: calc(100% + 262px); top: 330px; width: 105px; height: 140px; --tilt: -2.5deg; }
+.wallart[data-key=stars]       { left: calc(100% + 58px);   top: 22px;  width: 180px; height: 135px; --tilt: 1.5deg; }
+.wallart[data-key=childhood]   { left: calc(100% + 252px);  top: -18px; width: 115px; height: 153px; --tilt: -2deg; }
+.wallart[data-key=reading]     { left: calc(100% + 36px);   top: 236px; width: 150px; height: 113px; --tilt: -1deg; }
+.wallart[data-key=hearts]      { left: calc(100% + 212px);  top: 304px; width: 150px; height: 113px; --tilt: 2deg; }
 /* the outer column needs more room than the inner one */
-@media (max-width: 1470px) { .wallart.outer { display: none; } }
+@media (max-width: 1480px) { .wallart.outer { display: none; } }
 @media (max-width: 1240px) { .wallart { display: none; } }
 
 @media (max-width: 520px) {
