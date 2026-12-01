@@ -163,7 +163,7 @@
       var d = document.createElement('div');
       d.className = 'wallart ' + a[1];
       d.dataset.key = a[0];
-      d.title = 'drag to move · double-click to put back';
+      d.title = 'drag to move';
       var img = document.createElement('img');
       img.src = a[2]; img.alt = a[3]; img.draggable = false;
       d.appendChild(img);
@@ -172,32 +172,26 @@
     });
   }
 
-  // Drag a painting around the wall. Position is kept per visitor in
-  // localStorage (relative to the bookcase); double-click restores it.
+  // Drag a painting around the wall. Nothing is saved: a reload puts every
+  // painting back where it started.
   function draggable(el, bc) {
-    var KEY = 'wallart:' + el.dataset.key;
+    try { localStorage.removeItem('wallart:' + el.dataset.key); } catch (e) {}  // clear old saves
     function place(x, y) {
       el.style.left = x + 'px'; el.style.top = y + 'px'; el.style.right = 'auto';
     }
-    try {
-      var saved = JSON.parse(localStorage.getItem(KEY) || 'null');
-      if (saved) place(saved.x, saved.y);
-    } catch (e) {}
 
-    var sx, sy, ox, oy, moved;
+    var sx, sy, ox, oy;
     el.addEventListener('pointerdown', function (e) {
       if (e.button !== 0) return;
       e.preventDefault();
       el.setPointerCapture(e.pointerId);
       sx = e.clientX; sy = e.clientY;
       ox = el.offsetLeft; oy = el.offsetTop;
-      moved = false;
       el.classList.add('dragging');
     });
     el.addEventListener('pointermove', function (e) {
       if (!el.classList.contains('dragging')) return;
       var dx = e.clientX - sx, dy = e.clientY - sy;
-      if (Math.abs(dx) + Math.abs(dy) > 2) moved = true;
       // keep it inside the page horizontally and above the floor
       var minX = -bc.getBoundingClientRect().left + 4;
       var maxX = document.documentElement.clientWidth - bc.getBoundingClientRect().left - el.offsetWidth - 4;
@@ -206,18 +200,10 @@
       place(x, y);
     });
     function drop() {
-      if (!el.classList.contains('dragging')) return;
       el.classList.remove('dragging');
-      if (moved) try {
-        localStorage.setItem(KEY, JSON.stringify({ x: el.offsetLeft, y: el.offsetTop }));
-      } catch (e) {}
     }
     el.addEventListener('pointerup', drop);
     el.addEventListener('pointercancel', drop);
-    el.addEventListener('dblclick', function () {
-      try { localStorage.removeItem(KEY); } catch (e) {}
-      el.style.left = el.style.top = el.style.right = '';
-    });
   }
 
 
