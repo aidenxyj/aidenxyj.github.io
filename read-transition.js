@@ -180,7 +180,7 @@ export async function depart(link, signal) {
   } catch { /* Ordinary navigation is still available without storage. */ }
 }
 
-export async function arrive() {
+export async function arrive(roomReady) {
   const packet = JSON.parse(sessionStorage.getItem(key));
   sessionStorage.removeItem(key);
   if (!packet || reduced.matches || Math.abs(Date.now() - packet.created) > 10000) return;
@@ -202,8 +202,8 @@ export async function arrive() {
     // Ignore taps on the moving pixels, including double-clicks carried
     // through from the home page. They shouldn't send the room cat running.
     cover.addEventListener('click', event => event.stopPropagation());
-    if (document.readyState === 'loading') await new Promise(resolve =>
-      document.addEventListener('DOMContentLoaded', resolve, { once: true }));
+    await roomReady;
+    if (run.signal.aborted) return;
     const labels = lettering().catch(() => null);
     // The painted frames are ready with the room. Original photos can
     // continue loading independently for the hover reveal.

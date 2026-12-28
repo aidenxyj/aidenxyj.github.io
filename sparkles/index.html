@@ -11,10 +11,15 @@
     // Only a leap from Read carries a departure frame into this page.
     try {
       if (sessionStorage.getItem('read-frame')) {
-        document.addEventListener('DOMContentLoaded', () => {
-          document.querySelector('.back').href = '../?read=leap';
-        }, { once: true });
-        import('../read-transition.js').then(({ arrive }) => arrive());
+        // Capture this event before the import. The document can already be
+        // interactive while the deferred scripts are still building the room.
+        const roomReady = new Promise(resolve => {
+          document.addEventListener('DOMContentLoaded', () => {
+            document.querySelector('.back').href = '../?read=leap';
+            resolve();
+          }, { once: true });
+        });
+        import('../read-transition.js').then(({ arrive }) => arrive(roomReady));
       }
     } catch { /* Direct visits need no transition. */ }
   </script>
