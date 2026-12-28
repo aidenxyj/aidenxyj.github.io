@@ -53,7 +53,8 @@ body {
   /* Start in the snow below the lake, leaving room for the links and cat. */
   justify-content: flex-start;
   padding-block: clamp(225px, 49vh, 100vh - 518px) 88px;
-  font: 400 18px/30px "Klee One", system-ui, sans-serif;
+  font-size: 19px;
+  line-height: 30px;
   color: var(--page-ink, #1b2c39);
 }
 
@@ -101,7 +102,7 @@ body {
   .heavenly .home {
     padding-top: clamp(225px, 49vh, 100vh - 530px);
     padding-bottom: 45px;
-    font-size: 17px;
+    font-size: 18px;
     line-height: 28px;
   }
 
@@ -132,7 +133,7 @@ body {
 @media (max-width: 385px) {
   .heavenly .home {
     padding-top: clamp(190px, 49vh, 100vh - 570px);
-    font-size: 16px;
+    font-size: 17px;
     line-height: 26px;
   }
 
