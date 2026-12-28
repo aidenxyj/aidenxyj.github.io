@@ -180,30 +180,18 @@ export async function depart(link, signal) {
   } catch { /* Ordinary navigation is still available without storage. */ }
 }
 
-export async function arrive(roomReady) {
-  const packet = JSON.parse(sessionStorage.getItem(key));
-  sessionStorage.removeItem(key);
-  if (!packet || reduced.matches || Math.abs(Date.now() - packet.created) > 10000) return;
-
+export async function arrive(packet, img) {
   const run = new AbortController();
-  const img = new Image();
-  img.src = packet.src;
-  const cover = layer(1, 1);
+  const cover = layer(img.naturalWidth, img.naturalHeight);
   const stop = () => { run.abort(); cover.remove(); };
   window.addEventListener('pagehide', stop, { once: true });
   try {
-    await img.decode();
-    if (run.signal.aborted) return;
-    cover.width = img.width;
-    cover.height = img.height;
     const ctx = cover.getContext('2d', { willReadFrequently: true });
     ctx.drawImage(img, 0, 0);
-    document.documentElement.append(cover);
+    img.replaceWith(cover);
     // Ignore taps on the moving pixels, including double-clicks carried
     // through from the home page. They shouldn't send the room cat running.
     cover.addEventListener('click', event => event.stopPropagation());
-    await roomReady;
-    if (run.signal.aborted) return;
     const labels = lettering().catch(() => null);
     // The painted frames are ready with the room. Original photos can
     // continue loading independently for the hover reveal.
@@ -211,10 +199,10 @@ export async function arrive(roomReady) {
     const text = await labels;
     await nextFrame();
     if (!document.querySelector('.bookcase.painted') || run.signal.aborted) return;
-    const target = layer(img.width, img.height).getContext('2d', { willReadFrequently: true });
+    const target = layer(cover.width, cover.height).getContext('2d', { willReadFrequently: true });
     snapshot(target, text);
-    const before = ctx.getImageData(0, 0, img.width, img.height);
-    const after = target.getImageData(0, 0, img.width, img.height);
+    const before = ctx.getImageData(0, 0, cover.width, cover.height);
+    const after = target.getImageData(0, 0, cover.width, cover.height);
     await scatter(ctx, before, after, packet, run.signal);
   } finally {
     window.removeEventListener('pagehide', stop);

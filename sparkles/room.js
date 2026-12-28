@@ -147,8 +147,14 @@ window.drawRoom = function drawRoom(canvas, bookcase) {
       lamp.addColorStop(0, tint('#ffb557', .48 * dark));
       lamp.addColorStop(.56, tint('#ed7c36', .23 * dark));
       lamp.addColorStop(1, '#ed7c3600');
-      rect(0, 0, w, h, lamp);
+      rect(0, 0, w, ground, lamp);
+      // The planks catch a little diffuse light below the baseboard.
+      ctx.globalAlpha = .24;
+      rect(0, ground, w, h - ground, lamp);
+      ctx.globalAlpha = 1;
     }
+    rect(0, ground, w, 3, tint('#291628', .32 * dark));
+    rect(0, ground + 3, w, 4, tint('#291628', .14 * dark));
     const pool = ctx.createRadialGradient(w / 2, sill, 0, w / 2, sill, width * .62);
     pool.addColorStop(0, tint('#94b4ef', .29 * dark));
     pool.addColorStop(1, '#94b4ef00');

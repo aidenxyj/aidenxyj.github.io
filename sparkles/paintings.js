@@ -224,34 +224,75 @@ window.paintMiniature = function paintMiniature(canvas, name) {
   }
 
   function portraits() {
-    const sepia = '#915342', skin = '#eaa070', light = '#ffcc90', wine = '#8e3641';
+    const sepia = '#915342', skin = '#e8a079', light = '#ffcf9d', wine = '#8e3641';
+    const hair = '#2b2029', shadow = '#bc7058', blush = '#ec9177';
     box('#d9a566',0,0,48,64);
     glints(['#eebf77','#b78251'],28,0,39,48,25,16);
     shape('#f0ca89', 5,53, 18,47, 35,48, 32,55, 13,58);
     glints(['#ffe1ac'],8,10,49,17,5,11);
-    // The dark wooden portrait frame on the table.
-    shape(bark,0,0, 35,2, 34,40, 3,36);
-    shape(sepia,0,0, 26,2, 28,7, 6,6, 8,34, 3,36);
-    shape(plum, 6,6, 32,9, 31,34, 9,31);
-    shape(brick, 12,32, 15,26, 26,23, 30,33);
-    shape('#2d202b', 12,20, 12,14, 16,11, 23,11, 28,16, 28,23, 18,27);
-    shape(skin, 14,17, 21,15, 27,17, 26,25, 22,28, 17,27, 14,23);
-    shape(light, 16,18, 23,17, 25,21, 23,25, 18,26, 16,23);
-    shape(plum, 12,15, 20,12, 26,14, 27,18, 23,16, 20,19, 20,16, 15,19);
-    // The tilted graduation picture in front.
+    // A little reflected light on the bevel and glass of the wooden frame.
+    shape('#b67b4e', 0,29, 32,36, 47,43, 32,50, 24,39, 0,35);
+    shape('#552c2b', 0,0, 35,2, 34,38, 3,36);
+    shape(bark, 0,0, 34,3, 33,36, 4,34);
+    shape(sepia, 0,0, 30,2, 29,8, 6,7, 8,30, 4,34);
+    shape(plum, 6,7, 32,9, 31,31, 8,30);
+    shape('#604246', 7,9, 13,11, 17,29, 9,29);
+    line('#bb7351',8,30,28,31);
+    // Side-lit cheeks, a wispy fringe and a small open mouth.
+    shape(wine, 13,30, 14,26, 26,22, 29,31);
+    shape('#c24b45', 15,30, 16,26, 22,28, 28,24, 28,30);
+    shape(hair, 11,18, 12,13, 16,10, 23,10, 27,13, 28,19, 25,24, 13,24);
+    shape(shadow, 12,20, 16,15, 25,15, 27,22, 24,26, 21,28, 17,27, 14,25);
+    shape(skin, 14,18, 19,15, 24,15, 26,20, 25,24, 22,27, 18,27, 15,24);
+    shape(light, 16,19, 22,15, 24,17, 25,22, 23,25, 20,26, 17,23);
+    shape(hair, 12,16, 19,12, 26,13, 27,20, 23,16, 22,18, 21,15, 18,19, 18,16, 14,19);
+    line('#69474a',21,12,19,16);
+    line('#bf986e',24,15,27,15);
+    box(blush,15,22,2,1);
+    box(blush,23,22,2,1);
+    // Keep a row of skin between features in the smallest frames.
+    dot(hair,16.5,20);
+    dot(hair,22,20);
+    if (height >= 44) dot(skin,19,22);
+    if (height >= 30) box('#984945',18.5,24,2,1);
+    // The graduation print leans against the frame. The collar and sleeve
+    // follow the turned shoulder, while the face looks back at the camera.
     shape('#f9e6bf', 26,5, 48,2, 48,43, 33,48);
-    shape(wine, 32,31, 37,24, 45,22, 48,26, 48,42, 35,46);
-    shape(brick, 33,30, 39,27, 44,43, 35,46);
-    shape(milk, 35,26, 40,24, 44,23, 47,30, 44,33);
-    shape(skin, 34,16, 42,13, 46,17, 46,22, 43,26, 39,26, 35,23);
-    shape('#394361', 32,16, 33,12, 38,8, 43,9, 46,13, 45,16, 35,18);
-    line(ink,35,17,45,14);
-    box(gold,38,12,3,2);
-    for (const [x,y] of [[20,21],[40,20]]) {
-      dot(ink,x-3,y);
-      dot(ink,x+2,y);
-      box(bark,x-1,y+3,2,1);
+    shape('#e7ca9f', 29,24, 46,20, 48,30, 33,47);
+    shape(blue, 31,36, 35,34, 36,39, 32,41);
+    shape(plum, 34,29, 39,24, 45,23, 48,26, 48,43, 39,46);
+    shape(wine, 34,30, 34,27, 38,23, 44,23, 48,25, 48,37, 41,39, 38,31);
+    shape('#bf5050', 34,28, 35,26, 38,24, 46,31, 48,30, 48,32, 44,33, 37,28);
+    shape('#b97866', 34,31, 36,27, 39,31, 42,45, 39,46);
+    shape('#efb88c', 34,31, 36,27, 37,34, 40,46, 39,46);
+    shape(milk, 37,23, 43,21, 48,25, 48,27, 44,25, 45,29);
+    shape(sepia, 38,21, 44,20, 44,24, 42,25, 38,23);
+
+    // Soft shadow under the brim, with light along the ear and cheek.
+    shape(hair, 34,15, 38,11, 44,11, 46,16, 44,22, 36,20);
+    shape(shadow, 34,18, 36,17, 37,13, 44,12, 46,15, 46,20, 44,23, 40,24, 37,21, 35,21);
+    shape(skin, 36,18, 38,14, 44,13, 45,16, 45,20, 43,22, 40,23, 37,20);
+    shape(light, 36,18, 38,15, 40,15, 39,18, 40,21, 37,20);
+    dot(blush,37,19);
+    dot(blush,44,18);
+    dot(hair,37.8,16.6);
+    dot(hair,42.6,15.8);
+    if (height >= 30) box('#974747',39.5,20,3,1);
+    if (height >= 43) {
+      // Place the corners exactly one pixel above the smile.
+      const lip = 20 - 1 / sy;
+      dot(shadow,39.5 - 1 / sx,lip);
+      dot(sepia,42.5,lip);
+      dot(light,40,lip);
     }
+
+    // A soft crown above a curved band of gold embroidery.
+    shape('#60617b', 32,15, 35,12, 38,7, 42,8, 46,11, 45,13, 35,17);
+    shape('#394361', 33,15, 38,12, 40,9, 46,11, 46,13, 41,12, 35,17);
+    shape(ink, 34,14, 39,11, 44,10, 46,11, 46,14, 43,13, 39,14, 35,17);
+    if (width >= 31) dot(gold,36,13);
+    dot(gold,40,11);
+    dot(gold,43,11);
   }
 
   function wishes() {

@@ -1152,7 +1152,7 @@
           if (box.width) lines.push([artX(box.left), artY(box.top), artX(box.right), artY(box.bottom)]);
         }
       }
-      const skiSpot = placeSkis(artX((word.left + word.right) / 2), artY(word.bottom) + 25, lines);
+      const skiSpot = placeSkis(artX((word.left + word.right) / 2), artY(word.bottom) + 33, lines);
       const cat = window.createSnowCat({
         w, h, startX, startY, farY, nearY, lakeTrail, restore, ...field, skiSpot, placeSkis, tint,
         paint: (x, y, color, opacity) => paint(x, y, light && color === blue ? light.skiEdge : tint(color), opacity),
