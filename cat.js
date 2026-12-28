@@ -1,8 +1,8 @@
 // The ginger-and-white cat. Coordinates are canvas pixels at the cat's paws.
 window.createSnowCat = function createSnowCat({
-  w, h, startX, startY, farY = 0, colors, paint, safe, route,
+  w, h, startX, startY, farY = 0, nearY = startY, colors, paint, safe, route,
   snow = () => true, nearest = (x, y) => [x, y], perches = [], perchAt, restore,
-  skiSpot, placeSkis, skiMode, skiRoute, skiStops, lakeTrail
+  skiSpot, placeSkis, skiMode, skiRoute, skiStops, lakeTrail, elevation, tint = c => c
 }) {
   const { white, frost, shade, blue, slate, ink, ginger, gingerDark, gingerLight, cream,
     ivory, innerEar, nose, eye, russet, furShadow, skiRed, skiLight } = colors;
@@ -141,8 +141,8 @@ window.createSnowCat = function createSnowCat({
   // Draw the tabby as a single silhouette at each viewing angle. The
   // shoulder blades and paws can move without stretching the rib cage.
   const sideBody = [
-    '..ll...llll..',
-    '.loollloolool',
+    '..ll.........',
+    '.loollllolol.',
     'cwoooooolooom',
     'cwwcoooooooom',
     'cwwcllooooomm',
@@ -150,27 +150,27 @@ window.createSnowCat = function createSnowCat({
     '..ccccc..cc..'
   ];
   const downhill = [
-    '.......lll..',
-    '.....lloloo.',
-    '....loooloom',
-    '...looooooom',
-    '..cwooooooom',
+    '......llll..',
+    '....llloloo.',
+    '...lloooloom',
+    '..llooooooom',
+    '.ccwooooooom',
     '.cwwclooooom',
-    'cwwwcooooom.',
-    'cwwwccollo..',
-    '.cwwccwc....',
+    'cwwwcooooomm',
+    'cwwwccollom.',
+    '.cwwccwcc...',
     '..ccccc.....'
   ];
   const uphill = [
     '..lll.......',
-    '..looo......',
-    '..loool.....',
-    '..cloooll...',
-    '...cooooom..',
-    '....looooom.',
-    '.....looooom',
-    '......loooc.',
-    '.......cowc.',
+    '..loooll....',
+    '.clooooll...',
+    '.cclooolll..',
+    '.ccloooooom.',
+    '..ccloooooom',
+    '...cloooooom',
+    '....cloooomm',
+    '......ccowm.',
     '.......cwc..'
   ];
   const chest = [
@@ -321,8 +321,8 @@ window.createSnowCat = function createSnowCat({
   const bodyLength = 16;
   // The seated silhouette spans 16 intervals from ear to ground. Use a
   // continuous projection for moving joints and four whole-pixel poses.
-  const range = max(1, startY - farY);
-  const scaleAt = py => 1 - 3 / 16 * smooth((startY - py) / range);
+  const range = max(1, nearY - farY);
+  const scaleAt = py => 1 - 3 / 16 * smooth((nearY - py) / range);
   let scale = 1, sizeStep = 0;
   const leapLength = 1.16 * bodyLength;
   const gravity = 9.81 * (bodyLength / .44) * Math.sqrt(1 - 1 / perspective ** 2);
@@ -339,19 +339,20 @@ window.createSnowCat = function createSnowCat({
   // Gear travels from the snow (-1) to the paws (0) and up to the mouth (1).
   let skis = false, pickupGoal = false, dropped = false;
   let skiing = null, gear = -1, glide = 0, edge = 0, brake = 0;
+  let pivot = false;
   const wedge = () => .125 * brake;
   const terrainChanges = [];
   const blades = [], grooves = [];
   const silhouette = new Set();
   const lastGroove = [];
-  const riding = () => skis && skiing !== 'up' && !climb;
+  const riding = () => skis && skiing !== 'up' && !climb && !pivot;
   const skisPlanted = () => !skis && gear === -1;
-  const gearTarget = () => !skis ? -1 : skiing === 'up' ? 1 : 0;
+  const gearTarget = () => !skis ? -1 : skiing === 'up' || pivot ? 1 : 0;
   let compression = 0, push = 0;
   let lookUntil = -Infinity, lookSide = 0;
   const prints = [];
   const powder = [];
-  let still = false, onShelf = false;
+  let still = false, onShelf = false, tap = 0;
   // Side is anatomical. It stays with the paw even if the cat turns around.
   const paws = [-1, 1].map(side => ({
     front: { side, joint: 4.25, offset: side < 0 ? .2 : .7 },
@@ -542,7 +543,7 @@ window.createSnowCat = function createSnowCat({
         skiSpot = placeSkis?.(ax + (ax < w / 2 ? 13 : -13), ay) || nearest(ax, ay);
         dropped = true;
         if (climb) gear = -1;
-        skis = running = departing = false;
+        skis = running = departing = pivot = false;
         skiing = treeGoal = null;
         terrainChanges.length = 0;
         next = carry = glide = edge = brake = runUp = 0;
@@ -588,6 +589,7 @@ window.createSnowCat = function createSnowCat({
     pickupGoal = pickup;
     running = fast;
     const gliding = walking && riding() && glide > .1;
+    pivot = false;
     skiing = legs[0].mode;
     terrainChanges.length = 0;
     path = [];
@@ -813,6 +815,19 @@ window.createSnowCat = function createSnowCat({
     return 1 - max(0, distance) / coast;
   }
 
+  // Take short steps in place, still holding the skis. Follow the
+  // steepest descent of the same snow surface that chose the uphill leg.
+  function turnDownhill(dt) {
+    const u = elevation(x - 2, y) - elevation(x + 2, y);
+    const v = (elevation(x, y - 2) - elevation(x, y + 2)) / (perspective ** 2);
+    const angle = atan2(v * perspective, u) - atan2(dy * perspective, dx);
+    const remaining = abs(atan2(sin(angle), cos(angle)));
+    const step = min(remaining, dt * min(6, 1.4 + 5 * remaining));
+    turnToward(x + u, y + v, step / 10);
+    stride += step / PI;
+    pivot = step < remaining;
+  }
+
   function advance(seconds, reducedMotion) {
     let dt = previousTime == null ? 0 : max(0, min(.15, seconds - previousTime));
     previousTime = seconds;
@@ -836,6 +851,11 @@ window.createSnowCat = function createSnowCat({
     } else if (jump) {
       dt = fly(dt, seconds);
       if (jump) return;
+    }
+    if (pivot) {
+      turnDownhill(reducedMotion ? 1 : dt);
+      if (pivot) return;
+      dt = 0;
     }
     if (gear !== gearTarget()) {
       // Finish the transfer before setting off. Reversing mid-transfer
@@ -949,6 +969,11 @@ window.createSnowCat = function createSnowCat({
     carry = next < path.length ? budget : 0;
     if (next === path.length) {
       if (!departing) running = false;
+      if (skis && skiing === 'up' && !treeGoal && !departing && elevation?.(x, y) > 0) {
+        for (const { front, hind } of paws) front.contact = hind.contact = null;
+        pivot = true;
+        if (reducedMotion) turnDownhill(1);
+      }
       skiing = null;
       glide = edge = 0;
       lastGroove.length = 0;
@@ -1143,6 +1168,9 @@ window.createSnowCat = function createSnowCat({
       const lead = near ? 0 : 1.3;
       reach = front ? mix(-1, 4.3 - lead, open) : mix(-3 + lead, 2.5, open);
       lift = front ? 3.3 * (1 - open) : 2.8 * sin(PI * flight) + flight;
+    } else if (tap && near && front) {
+      reach = mix(reach, 3.9, tap);
+      lift = mix(lift, -4.1, tap);
     } else if (push) {
       reach = mix(reach, front ? -1 : -2.75, push);
       lift = mix(lift, front ? 2 : 0, push);
@@ -1667,7 +1695,7 @@ window.createSnowCat = function createSnowCat({
     for (const print of restore.prints) stamp(...rescale(print), print[2], print[3]);
     ({ facing, stride, standing, dx, dy, view, trot, runUp } = restore);
     if (skiSpot && restore.skiSpot) {
-      ({ skis, skiing, gear, glide, edge, dropped } = restore);
+      ({ skis, skiing, gear, glide, edge, dropped, pivot } = restore);
       if (dropped) skiSpot = placeSkis?.(...rescale(restore.skiSpot)) || skiSpot;
       for (const mark of restore.grooves) grooves.push([...rescale(mark), mark[2]]);
     }
@@ -1682,7 +1710,7 @@ window.createSnowCat = function createSnowCat({
     }
   } else {
     for (let i = 1; i < 24; i++) {
-      stamp(x + i * 3 + sin(i * .47) * 5, y + i * 3 + (i % 2) * 1.6);
+      stamp(x + 6 + i * 3.5, y - 2 + sin(i * .35) * 3 + (i % 2) * 1.6);
     }
   }
 
@@ -1690,7 +1718,7 @@ window.createSnowCat = function createSnowCat({
     const goal = redirect ? redirect[3] : treeGoal;
     return { w, h, position: position(), facing, stride, standing, dx, dy, view, trot,
       departing: redirect ? !!redirect[5] : departing, lakeProgress,
-      skis, skiing, skiSpot, gear, glide, edge, dropped, grooves: grooves.slice(),
+      skis, skiing, skiSpot, gear, glide, edge, dropped, pivot, grooves: grooves.slice(),
       removing: !skis && gear > -1,
       pickup: redirect ? redirect[4] : pickupGoal,
       tree: climb?.tree.id, approach: climb?.tree.approach, progress: climb && climb.time / climb.duration,
@@ -1701,7 +1729,7 @@ window.createSnowCat = function createSnowCat({
       prints: prints.slice(), destination: redirect ? redirect.slice(0, 2) : path.length ? path[path.length - 1] : null };
   }
 
-  function draw(seconds, reducedMotion = false) {
+  function draw(seconds, reducedMotion = false, hide = false) {
     const poseDt = previousTime == null ? 0 : min(.15, max(0, seconds - previousTime));
     still = reducedMotion;
     advance(seconds, reducedMotion);
@@ -1737,11 +1765,12 @@ window.createSnowCat = function createSnowCat({
     push = !riding() && running && !jump && path.length - next > 50 && runUp < 12
       ? smooth((runUp - 6) / 4) : 0;
     compression = !still && !jump && (push > .24 || seconds - landed < .085) ? 1 : 0;
-    if (!climb && scale > .5) shadow(standing >= .72);
+    if (!hide && !climb && scale > .5) shadow(standing >= .72);
     tracks(round(seconds * 1000));
     blades.length = 0;
     silhouette.clear();
     if (skiSpot && (climb || skisPlanted())) drawSkis();
+    if (hide) return;
     if (reducedMotion) lookUntil = -Infinity;
     else spray(seconds, false);
     const balancing = !climb && (riding() || gear !== gearTarget());
@@ -1767,6 +1796,7 @@ window.createSnowCat = function createSnowCat({
     trot = state.trot;
     flight = state.flight;
     jump = state.airborne;
+    tap = state.tap || 0;
     compression = state.landing ? 1 : 0;
     pose(seconds);
   }
@@ -1775,11 +1805,17 @@ window.createSnowCat = function createSnowCat({
     return !!climb && (!!redirect || climb.time < climb.duration);
   }
 
-  return { moveTo, goToLake, draw, drawShelf, position, save, depth, skisAt, equippedCatAt,
+  function jumpToLink(paint) {
+    const actor = window.createSnowCat({ startX: 0, startY: 0, colors,
+      paint: (u, v, color) => paint(u, v, tint(color)) });
+    return { x, y: y - height * scale, scale, draw: actor.drawShelf };
+  }
+
+  return { moveTo, goToLake, draw, drawShelf, jumpToLink, position, save, depth, skisAt, equippedCatAt,
     trailRemaining: () => lakeProgress === null ? Infinity : (1 - lakeProgress) * (lakeTrail.length - 1) / 2,
     away: () => departing || lakeProgress !== null || !!redirect?.[5],
     isClimbing,
     isWalking: () => lakeProgress !== null ? !departing || lakeProgress < 1 : climb ? isClimbing()
-      : !!treeGoal || pickupGoal || next < path.length || gear !== gearTarget() || (!skis && standing > 0),
+      : pivot || !!treeGoal || pickupGoal || next < path.length || gear !== gearTarget() || (!skis && standing > 0),
     hasTracks: () => prints.length > 0 || grooves.length > 0 };
 };

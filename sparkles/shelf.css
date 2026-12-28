@@ -21,7 +21,15 @@ body {
   image-rendering: pixelated;
   pointer-events: none;
 }
-#room { inset: 0; width: 100%; height: 100%; }
+#room {
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  width: round(up, 100%, 2px);
+  height: round(up, 100%, 2px);
+}
+.window-view { position: absolute; inset: 0; overflow: hidden; pointer-events: none; z-index: -1; }
+.sky-clock { height: calc(var(--head) + var(--view) * .18); }
 #sill-cat {
   position: absolute;
   top: 0;
@@ -186,8 +194,7 @@ body {
   margin-right: 21px;
 }
 
-/* Keep the whole hanging assembly on the same two-pixel grid as the room.
-   The photograph itself sits above the canvas at normal resolution. */
+/* The layout chooses a frame size. Round it to complete room pixels. */
 .gallery {
   --side: min(200px, (100vw - var(--width)) / 2 - 14px);
   --unit: min(2.1px, (var(--side) - 22px) / 76, (var(--view) + 54px) / 314);
@@ -202,13 +209,15 @@ body {
   pointer-events: none;
 }
 .wallart {
+  z-index: 2;
   filter: brightness(var(--photo-light, 1));
   grid-column: 1;
   grid-row: var(--row);
   position: relative;
   width: calc(var(--w) * var(--unit));
   height: calc((var(--h) + 12) * var(--unit));
-  padding: calc(var(--unit) * 17) calc(var(--unit) * 5) calc(var(--unit) * 5);
+  width: round(nearest, var(--w) * var(--unit), 2px);
+  height: round(nearest, (var(--h) + 12) * var(--unit), 2px);
   cursor: grab;
   pointer-events: auto;
   touch-action: none;
@@ -218,8 +227,8 @@ body {
 .wallart.right { grid-column: 2; justify-self: end; }
 .wallart.inset { margin-inline: min(30px, var(--side) - var(--unit) * var(--w) - 20px); }
 .wallart[data-key=hearts] { margin-inline: min(28px, var(--side) - var(--unit) * var(--w) - 44px); }
-.wallart.dragging { cursor: grabbing; z-index: 1; }
-.wallart canvas {
+.wallart.dragging { cursor: grabbing; z-index: 3; }
+.wallart > canvas {
   position: absolute;
   inset: 0;
   width: 100%;
@@ -227,14 +236,26 @@ body {
   image-rendering: pixelated;
   filter: drop-shadow(2px 4px 0 #59281e38);
 }
-.wallart.dragging canvas { filter: drop-shadow(5px 9px 0 #59281e52); }
-.wallart img {
-  display: block;
-  position: relative;
+.wallart.dragging > canvas { filter: drop-shadow(5px 9px 0 #59281e52); }
+.wallart .photo {
+  position: absolute;
+  inset: var(--top) var(--border) var(--border);
+}
+.photo img, .photo .print {
+  position: absolute;
+  inset: 0;
   width: 100%;
   height: 100%;
   object-fit: cover;
 }
+.photo .print { image-rendering: pixelated; }
+@media (prefers-reduced-motion: no-preference) {
+  .photo .print { transition: opacity 160ms ease-out; }
+}
+@media (hover: hover) {
+  .wallart:hover .print { opacity: 0; }
+}
+.wallart:is(:focus-visible, .revealed) .print { opacity: 0; }
 
 @media (max-width: 1419px) {
   body { --width: clamp(1030px, 79vw, 1100px); }

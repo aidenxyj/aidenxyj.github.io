@@ -357,7 +357,7 @@
       const seatY = clamp(py, tip + 10, approach[1] - 7);
       return { id, x, y, tip, side, approach, seatX, seatY, forkY: seatY, click: [px, py] };
     }
-    return { safe, snow, nearest, route, perches, treeAt, perchAt, skiMode, skiRoute, skiStops };
+    return { safe, snow, nearest, route, perches, treeAt, perchAt, skiMode, skiRoute, skiStops, elevation };
   }
 
   function landscape(restore) {
@@ -1109,7 +1109,15 @@
       field.distant = (x, y) => y >= skyline[x] && y <= min(waterline(x), ridge(x));
       field.nearby = (x, y) => y > min(waterline(x), ridge(x)) && y < h;
       const trunks = new Map(trees.map(tree => [tree.id, tree.x]));
-      const [startX, startY] = field.nearest(round(w * .59), round(bottom + (h - bottom) * .6));
+      // Measure the actual lettering, including changes in line breaks and font metrics.
+      const range = document.createRange();
+      const title = document.querySelector('.home h1');
+      range.selectNodeContents(title);
+      const name = range.getBoundingClientRect();
+      const artX = x => (x - rect.left) * w / rect.width;
+      const artY = y => (y - rect.top) * h / rect.height;
+      const nearY = round(bottom + (h - bottom) * .6);
+      const [startX, startY] = field.nearest(round(artX(name.right)) + 15, round(top + 18));
       // Leave room for both tips, including after a resize or a drop near a
       // tree. A planted pair should never compete with a link for a click.
       const anchors = Array.from(document.querySelectorAll('.home a'), link => {
@@ -1117,10 +1125,11 @@
         return [(box.left - rect.left) * w / rect.width, (box.top - rect.top) * h / rect.height,
           (box.right - rect.left) * w / rect.width, (box.bottom - rect.top) * h / rect.height];
       });
-      function placeSkis(px, py) {
+      function placeSkis(px, py, lines) {
         const cx = clamp(round(px), 10, w - 11), cy = clamp(round(py), 24, h - 6);
         function open(x, y) {
           if (y > h - 6 || !field.safe(x, y, 2)) return false;
+          if (lines?.some(([l, t, r, b]) => x > l - 9 && x < r + 9 && y > t - 2 && y < b + 24)) return false;
           if (anchors.some(([l, t, r, b]) => x >= l - 10 && x <= r + 10 && y >= t - 4 && y <= b + 25)) return false;
           for (let j = y - 23; j <= y + 2; j++) {
             for (let i = x - 8; i <= x + 8; i++) if (!field.snow(i, j)) return false;
@@ -1135,9 +1144,17 @@
           }
         }
       }
-      const skiSpot = placeSkis(startX - clamp(w * .08, 36, 60), max(startY, bottom + 28));
+      const word = document.getElementById('standing').getBoundingClientRect();
+      const lines = [];
+      for (const node of document.querySelectorAll('.home p, .home nav')) {
+        range.selectNodeContents(node);
+        for (const box of range.getClientRects()) {
+          if (box.width) lines.push([artX(box.left), artY(box.top), artX(box.right), artY(box.bottom)]);
+        }
+      }
+      const skiSpot = placeSkis(artX((word.left + word.right) / 2), artY(word.bottom) + 25, lines);
       const cat = window.createSnowCat({
-        w, h, startX, startY, farY, lakeTrail, restore, ...field, skiSpot, placeSkis,
+        w, h, startX, startY, farY, nearY, lakeTrail, restore, ...field, skiSpot, placeSkis, tint,
         paint: (x, y, color, opacity) => paint(x, y, light && color === blue ? light.skiEdge : tint(color), opacity),
         colors: { white, frost, shade, blue, slate, ink, ginger, gingerDark, gingerLight, cream,
           ivory, innerEar, nose, eye, russet, furShadow, skiRed, skiLight }
@@ -1145,6 +1162,17 @@
       return { cat, field, trunks };
     }
     const { cat, field, trunks } = windowView ? {} : placeCat();
+
+    if (skyClock && !windowView) {
+      // Follow the ridgeline, leaving the slopes below it open to the cat.
+      const edge = [];
+      for (let x = 0; x < w; x += 3) {
+        edge.push((100 * x / w).toFixed(2) + '% ' + max(40, round(skyline[x] * rect.height / h)) + 'px');
+      }
+      skyClock.style.height = max(40, ceil(shore * rect.height / h)) + 'px';
+      skyClock.style.clipPath = 'polygon(0 0,' + edge.join(',') + ',100% ' +
+        max(40, round(skyline[w - 1] * rect.height / h)) + 'px,100% 0)';
+    }
 
     // Only animate sparkles whose whole stroke lies on the visible water.
     const water = new Set([deep, cobalt, lake, turquoise, shallows]);
@@ -1246,7 +1274,7 @@
     }
 
     function drawCat(seconds) {
-      cat.draw(seconds, still.matches);
+      cat.draw(seconds, still.matches, reading);
       // Keep trunks and the snowy edges of crossing boughs solid. Inside
       // dense needles the cat is in shade, with the branch pattern above it.
       const [x, y] = cat.position();
@@ -1273,7 +1301,7 @@
     return { draw, cat, field };
   }
 
-  let scene, timer;
+  let scene, timer, interacted = false, reading = false;
   function animate() {
     clearTimeout(timer);
     if (document.hidden || !scene) return;
@@ -1288,6 +1316,7 @@
 
   still.addEventListener('change', animate);
   document.addEventListener('visibilitychange', animate);
+  const skyClock = window.installSkyClock?.(animate);
 
   if (windowView) {
     // Keep the indoor cat in its original colors, out of the outdoor light.
@@ -1302,9 +1331,17 @@
     return;
   }
 
+  if (new URLSearchParams(location.search).get('read') === 'leap') {
+    window.setReading = active => {
+      reading = active;
+      animate();
+      return scene?.cat;
+    };
+  }
+
   // Listen through the transparent page, preserving links, scrolling and selection.
   function targetAt(event) {
-    if (!scene || event.target.closest('a, button, input, textarea, select')) return;
+    if (reading || !scene || event.target.closest('a, button, input, textarea, select, .sky-clock')) return;
     const rect = canvas.getBoundingClientRect();
     const x = floor((event.clientX - rect.left) * canvas.width / rect.width);
     const y = floor((event.clientY - rect.top) * canvas.height / rect.height);
@@ -1333,6 +1370,7 @@
         event.altKey || event.shiftKey || window.getSelection()?.isCollapsed === false) return;
     const point = targetAt(event);
     if (!point) return;
+    interacted = true;
     const now = performance.now();
     // Touch browsers may report every tap as a single click, or group
     // the first tap on the cat with the preceding tap on the snow.
@@ -1365,10 +1403,12 @@
   });
 
   // ResizeObserver also paints the first frame after the text has been laid out.
-  const resize = new ResizeObserver(() => {
-    scene = landscape(scene?.cat.save());
+  function layout() {
+    scene = landscape(interacted ? scene?.cat.save() : undefined);
     animate();
-  });
+  }
+  const resize = new ResizeObserver(layout);
+  document.fonts.ready.then(() => { if (!interacted) layout(); });
   resize.observe(document.body);
   document.querySelectorAll('.home > *').forEach(node => resize.observe(node));
 })();

@@ -7,6 +7,30 @@
   <link rel="preload" href="fonts/klee-one-regular.ttf" as="font" type="font/ttf" crossorigin>
   <link rel="preload" href="fonts/caveat-regular.ttf" as="font" type="font/ttf" crossorigin>
   <link rel="stylesheet" href="style.css">
+  <script>
+    // Queue even the first tap after Back, before the scene or module has loaded.
+    if (new URLSearchParams(location.search).get('read') === 'leap') {
+      const effect = import('./read-transition.js');
+      const ready = new Promise(resolve => document.addEventListener('DOMContentLoaded', resolve, { once: true }));
+      let run;
+      window.addEventListener('pagehide', () => { run?.abort(); run = null; });
+      document.addEventListener('click', async event => {
+        const link = event.target.closest('.home a[href="sparkles/"]');
+        if (!link || event.defaultPrevented || event.button || event.metaKey || event.ctrlKey ||
+            event.shiftKey || event.altKey || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+        event.preventDefault();
+        if (run) return;
+        const { signal } = run = new AbortController();
+        try {
+          const [{ depart }] = await Promise.all([effect, ready]);
+          await document.fonts.ready;
+          if (!signal.aborted) await depart(link, signal);
+        } finally {
+          if (!signal.aborted) location.assign(link.href);
+        }
+      }, true);
+    }
+  </script>
   <script src="cat.js" defer></script>
   <script src="daylight.js" defer></script>
   <script src="heavenly.js" defer></script>
@@ -17,7 +41,7 @@
     <h1>aiden jeong</h1>
     <p>mts at <a href="https://interact.inc">interact</a>, ml at <a href="https://hazyresearch.stanford.edu/">hazy</a>, undergrad at stanford</p>
     <p>i <a href="sparkles/">read</a>, <a href="https://almostsunrise.substack.com/">write</a>, study math</p>
-    <p>wish i could spend more time chasing sunsets, staring at campfires, looking at stars, standing under warm showers</p>
+    <p>wish i could spend more time chasing sunsets, staring at campfires, looking at stars, <span id="standing">standing</span> under warm showers</p>
     <p>i care about cats &amp; surface area</p>
     <p>previously: alg combo at <a href="https://math.mit.edu/research/highschool/primes/materials/2025/Jeong.pdf">mit primes-usa</a>, sparkles at sparc, number theory at ross ohio</p>
     <nav class="social">

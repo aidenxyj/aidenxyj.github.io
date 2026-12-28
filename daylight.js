@@ -95,6 +95,110 @@
     return ((a & 0xff000000) | (u << 16) | (g << 8) | r) >>> 0;
   }
 
+  // Adjust only the light. The cat, waves and snow keep their own clocks.
+  let offset = 0;
+  window.installSkyClock = function (redraw) {
+    const zone = document.createElement('div');
+    zone.className = 'sky-clock';
+    zone.setAttribute('role', 'slider');
+    zone.setAttribute('aria-label', 'Lake Tahoe time. Arrow keys adjust time. Escape returns to live time.');
+    zone.setAttribute('aria-valuemin', 0);
+    zone.setAttribute('aria-valuemax', 1439);
+    zone.tabIndex = 0;
+    const label = document.createElement('span');
+    zone.append(label);
+    document.body.append(zone);
+
+    const key = 'tahoe-time-offset';
+    const minute = 60000;
+    const format = new Intl.DateTimeFormat('en-GB', {
+      timeZone: 'America/Los_Angeles', hour: '2-digit', minute: '2-digit'
+    });
+    let drag, timer, frame;
+    function readout() {
+      const [h, m] = format.format(Date.now() + offset).split(':');
+      const text = (Number(h) % 12 || 12) + ':' + m + (h < 12 ? ' am' : ' pm') + ' PT';
+      zone.setAttribute('aria-valuenow', h * 60 + Number(m));
+      zone.setAttribute('aria-valuetext', text);
+      label.textContent = (offset ? '' : 'Live · ') + text;
+    }
+    function restore(reload) {
+      try {
+        if (reload) sessionStorage.removeItem(key);
+        offset = Number(sessionStorage.getItem(key)) || 0;
+      } catch { /* Private browsing may limit the adjustment to this page. */ }
+      readout();
+    }
+    restore(performance.getEntriesByType('navigation')[0]?.type === 'reload');
+    window.addEventListener('pageshow', event => {
+      if (event.persisted) { restore(false); redraw(); }
+    });
+    function save() {
+      try {
+        if (offset) sessionStorage.setItem(key, offset);
+        else sessionStorage.removeItem(key);
+      } catch { /* The clock still works without storage. */ }
+    }
+    function change(value) {
+      offset = value;
+      if (!frame) frame = requestAnimationFrame(() => {
+        frame = 0;
+        readout();
+        redraw();
+      });
+      clearTimeout(timer);
+      zone.classList.add('show-time');
+      if (!drag) timer = setTimeout(() => zone.classList.remove('show-time'), 950);
+    }
+
+    zone.addEventListener('focus', readout);
+    zone.addEventListener('click', event => event.stopPropagation());
+    zone.addEventListener('pointerdown', event => {
+      if (drag || !event.isPrimary || event.button !== 0) return;
+      event.preventDefault();
+      zone.setPointerCapture(event.pointerId);
+      drag = { id: event.pointerId, x: event.clientX, y: event.clientY, original: offset, width: zone.clientWidth };
+    });
+    function move(event) {
+      if (drag?.id !== event.pointerId) return;
+      const dx = event.clientX - drag.x;
+      if (!drag.active && (abs(dx) < 5 || abs(dx) <= abs(event.clientY - drag.y))) return;
+      drag.active = true;
+      change(drag.original + round(1440 * dx / drag.width) * minute);
+    }
+    zone.addEventListener('pointermove', move);
+    zone.addEventListener('pointerup', event => {
+      if (drag?.id !== event.pointerId) return;
+      move(event);
+      const { active } = drag;
+      drag = null;
+      if (active) { change(offset); save(); }
+    });
+    function cancel() {
+      if (!drag) return;
+      const { active, original } = drag;
+      drag = null;
+      if (active) change(original);
+    }
+    zone.addEventListener('lostpointercapture', cancel);
+    zone.addEventListener('pointercancel', cancel);
+    window.addEventListener('blur', cancel);
+    zone.addEventListener('keydown', event => {
+      if (!['ArrowLeft', 'ArrowRight'].includes(event.key)) return;
+      event.preventDefault();
+      change(offset + (event.key === 'ArrowRight' ? 1 : -1) * (event.shiftKey ? 60 : 15) * minute);
+      save();
+    });
+    document.addEventListener('keydown', event => {
+      if (event.key === 'Escape' && (offset || drag)) {
+        drag = null;
+        change(0);
+        save();
+      }
+    });
+    return zone;
+  };
+
   window.createTahoeLight = function ({ w, shore, lakeHeight, pixels, skyMask, skyRows = 0, noise, smooth, colors,
     white, frost, powder, drift, shade, sky, blue, haze, slate, foothill, pine, ink,
     firShade, firLight, farFir, distantFir, sunlitFir, deep, cobalt, lake, turquoise, shallows, fur }) {
@@ -125,6 +229,7 @@
     const [star, gold, goldLight, cool] = colors(0xf2f8ff, 0xffce83, 0xfff7d5, 0x6378b2);
 
     function update(background, now) {
+      now += offset;
       const tick = Math.floor(now / 10000);
       if (lastTick === tick) return;
       lastTick = tick;
