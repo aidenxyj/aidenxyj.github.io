@@ -1325,7 +1325,9 @@
         }
       }
     }
-    return { draw, cat, field };
+    // The window reveal follows the actual tree colors, even at dusk.
+    const pines = () => [ink, pine, foothill, slate, distantFir, sunlitFir].map(tint);
+    return { draw, cat, field, pines };
   }
 
   let scene, timer, interacted = false, reading = false;
@@ -1361,7 +1363,7 @@
   window.setReading = active => {
     reading = active;
     animate();
-    return scene?.cat;
+    return scene;
   };
 
   // Listen through the transparent page, preserving links, scrolling and selection.

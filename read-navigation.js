@@ -40,6 +40,7 @@
       })
       .catch(() => { /* A failed transition still opens the destination. */ })
       .finally(() => {
+        packet = null;
         clear();
         window.removeEventListener('pagehide', clear);
         arriving = false;

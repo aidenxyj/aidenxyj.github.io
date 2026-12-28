@@ -9,7 +9,7 @@ document.getElementById('landscape').addEventListener('tahoelight', event => {
 
 // Like the lake on the home page, the room is painted in whole two-pixel
 // units. The titles and authors are set separately in HTML.
-window.drawRoom = function drawRoom(canvas, bookcase) {
+window.drawRoom = function drawRoom(canvas, bookcase, beforeBooks) {
   const { round, floor, ceil, min, max } = Math;
   const ctx = canvas.getContext('2d');
   if (!ctx) return;
@@ -243,6 +243,7 @@ window.drawRoom = function drawRoom(canvas, bookcase) {
   ctx.globalCompositeOperation = 'source-atop';
   rect(0, 0, w, h, tint('#291631', .27 * dim));
   ctx.globalCompositeOperation = 'source-over';
+  beforeBooks?.(canvas);
   window.drawBindings(ctx, bookcase, baseline);
 
   return { baseline, ground };

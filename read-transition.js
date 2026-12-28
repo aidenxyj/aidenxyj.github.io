@@ -1,3 +1,5 @@
+import { windowReveal } from './window-reveal.js';
+
 // Carry the last frame of either scene across a normal navigation.
 const key = 'read-frame';
 const ease = t => t * t * (3 - 2 * t);
@@ -88,34 +90,149 @@ function paint(ctx, el) {
   ctx.restore();
 }
 
-function snapshot(ctx, labels, actor) {
-  ctx.imageSmoothingEnabled = false;
-  ctx.fillStyle = getComputedStyle(document.documentElement).backgroundColor;
-  ctx.fillRect(0, 0, ctx.canvas.width, ctx.canvas.height);
-  ctx.save();
-  ctx.scale(ctx.canvas.width / innerWidth, ctx.canvas.height / innerHeight);
-  paint(ctx, document.querySelector('#landscape'));
-  const water = document.querySelector('#lake');
-  if (water) paint(ctx, water);
+// Photograph each plane separately. The extra view behind the books
+// keeps the lake continuous while the shelves and sash are still moving.
+function capture(full, labels, actor, scene, paws) {
+  const { width, height } = full;
   const room = document.querySelector('#room');
-  if (room) paint(ctx, room);
-  if (labels) ctx.drawImage(labels, 0, 0);
-  for (const el of document.querySelectorAll('.wallart canvas')) paint(ctx, el);
-  if (actor) paint(ctx, actor);
-  else if (room) paint(ctx, document.querySelector('#sill-cat canvas'));
-  ctx.restore();
+  const outside = document.querySelector('#landscape');
+  const water = document.querySelector('#lake');
+  const bounds = el => {
+    const r = el.getBoundingClientRect();
+    const sx = width / (2 * innerWidth), sy = height / (2 * innerHeight);
+    return { left: r.left * sx, right: r.right * sx, top: r.top * sy, bottom: r.bottom * sy };
+  };
+  const layout = { view: bounds(outside), lake: bounds(water), paws };
+  if (room) {
+    const aperture = bounds(document.querySelector('.bookcase'));
+    aperture.bottom = bounds(document.querySelector('.nap')).bottom;
+    layout.aperture = aperture;
+    layout.books = Array.from(document.querySelectorAll('.shelf li'), bounds);
+  } else {
+    layout.pines = scene.pines();
+    layout.read = bounds(document.querySelector('.home a[href="sparkles/"]'));
+  }
+
+  function plane() {
+    const ctx = layer(width, height).getContext('2d', { willReadFrequently: true });
+    ctx.imageSmoothingEnabled = false;
+    ctx.scale(width / innerWidth, height / innerHeight);
+    return ctx;
+  }
+  const view = plane();
+  paint(view, outside);
+  paint(view, water);
+  const wood = room && plane();
+  const shelves = room && plane();
+  if (wood) {
+    window.drawRoom(room, document.querySelector('.bookcase'), wall => paint(shelves, wall));
+    paint(wood, room);
+    for (const el of document.querySelectorAll('.wallart canvas')) {
+      paint(wood, el);
+      paint(shelves, el);
+    }
+  }
+  const cat = plane();
+  if (actor || room) {
+    const sprite = actor || document.querySelector('#sill-cat canvas');
+    paint(cat, sprite);
+    if (!actor) {
+      const r = bounds(sprite);
+      const scale = (r.right - r.left) / sprite.width;
+      layout.paws = { x: (r.left + r.right) / 2, y: r.top + 23 * scale, scale, direction: -1 };
+    }
+  } else {
+    // On the return trip the cat is normally part of the snow canvas.
+    // Isolate that small patch so it can travel back to its footprints.
+    const [x, y] = scene.cat.position();
+    const box = outside.getBoundingClientRect();
+    window.setReading(false);
+    const sx = box.width / outside.width, sy = box.height / outside.height;
+    const vista = layout.view;
+    const scale = (vista.right - vista.left) / outside.width;
+    layout.paws = { x: vista.left + x * scale, y: vista.top + y * (vista.bottom - vista.top) / outside.height,
+      scale, direction: -1 };
+    const r = view.getImageData(0, 0, width, height);
+    cat.beginPath();
+    cat.rect(box.left + (x - 22) * sx, box.top + (y - 28) * sy, 48 * sx, 36 * sy);
+    cat.clip();
+    paint(cat, outside);
+    const c = cat.getImageData(0, 0, width, height);
+    const pixels = new Uint32Array(c.data.buffer), background = new Uint32Array(r.data.buffer);
+    for (let i = 0; i < pixels.length; i++) if (pixels[i] === background[i]) pixels[i] = 0;
+    cat.putImageData(c, 0, 0);
+  }
+  const ctx = full.getContext('2d', { willReadFrequently: true });
+  ctx.imageSmoothingEnabled = false;
+  ctx.drawImage(view.canvas, 0, 0);
+  if (wood) ctx.drawImage(wood.canvas, 0, 0);
+  if (labels) ctx.drawImage(labels, 0, 0, width, height);
+  ctx.drawImage(cat.canvas, 0, 0);
+  return { layout, view: view.canvas, wood: wood?.canvas, shelves: shelves?.canvas, cat: cat.canvas, full };
 }
 
-function windowBounds() {
-  const view = document.querySelector('#landscape').getBoundingClientRect();
-  return { left: view.left / innerWidth, right: view.right / innerWidth,
-    top: view.top / innerHeight, bottom: view.bottom / innerHeight };
+// Store only the pixels hidden by the foreground. The hand-off stays
+// synchronous for first paint without duplicating the full vista in storage.
+function saveShot(shot, reverse) {
+  const { full, layout, cat, view, wood } = shot;
+  const ctx = view.getContext('2d');
+  const raw = ctx.getImageData(0, 0, view.width, view.height);
+  const a = new Uint32Array(raw.data.buffer);
+  const b = new Uint32Array(full.getContext('2d').getImageData(0, 0, view.width, view.height).data.buffer);
+  for (let i = 0; i < a.length; i++) if (a[i] === b[i]) a[i] = 0;
+  ctx.putImageData(raw, 0, 0);
+  sessionStorage.setItem(key, JSON.stringify({
+    reverse, layout, src: full.toDataURL(), view: view.toDataURL(), cat: cat.toDataURL(),
+    wood: wood?.toDataURL(), shelves: shot.shelves?.toDataURL(), created: Date.now()
+  }));
+}
+
+async function restoreShot(packet, full) {
+  const { width, height } = full;
+  async function decode(src, base) {
+    if (!src) return;
+    const img = new Image();
+    img.src = src;
+    await img.decode();
+    const ctx = layer(width, height).getContext('2d', { willReadFrequently: true });
+    if (base) ctx.drawImage(base, 0, 0);
+    ctx.drawImage(img, 0, 0);
+    return ctx.canvas;
+  }
+  const [view, wood, shelves, cat] = await Promise.all([
+    decode(packet.view, full), decode(packet.wood), decode(packet.shelves), decode(packet.cat)
+  ]);
+  return { full, layout: packet.layout, view, wood, shelves, cat };
+}
+
+// Use the same articulated cat for the link jump and the move to the sill.
+function makeSprite(scene) {
+  const canvas = layer(48, 44);
+  const brush = canvas.getContext('2d');
+  const frame = brush.createImageData(48, 44);
+  const pixels = new Uint32Array(frame.data.buffer);
+  let pitch = 0;
+  function paintPixel(u, v, color) {
+    pixels[(32 + v + Math.round(u * pitch)) * 48 + 24 + u] = color;
+  }
+  const actor = scene ? scene.cat.jumpToLink(paintPixel) : window.createSillCat(paintPixel);
+  const draw = scene ? actor.draw : actor.drawShelf;
+  function render(ctx, x, y, size, tilt, seconds, state) {
+    pitch = tilt;
+    pixels.fill(0);
+    draw(seconds, state);
+    brush.putImageData(frame, 0, 0);
+    ctx.drawImage(canvas, Math.round(x - 24 * size), Math.round(y - 32 * size),
+      Math.round(48 * size), Math.round(44 * size));
+  }
+  return { ...actor, render };
 }
 
 export async function depart(link, signal, reverse) {
   const landscape = document.querySelector('#landscape');
   const sill = document.querySelector('#sill-cat canvas');
-  const cat = reverse ? null : window.setReading?.(true);
+  const scene = reverse ? null : window.setReading?.(true);
+  const cat = scene?.cat;
   if (reverse ? !sill || !window.createSillCat : !cat) {
     window.setReading?.(false);
     return;
@@ -138,28 +255,20 @@ export async function depart(link, signal, reverse) {
   }, { once: true });
   const labels = lettering().catch(() => null);
   const ctx = overlay.getContext('2d');
-  const sprite = layer(48, 44);
-  const brush = sprite.getContext('2d');
-  const frame = brush.createImageData(48, 44);
-  const pixels = new Uint32Array(frame.data.buffer);
-  let pitch = 0;
-  const paintPixel = (u, v, color) => {
-    pixels[(32 + v + Math.round(u * pitch)) * 48 + 24 + u] = color;
-  };
-  let actor, ax, ay;
+  const actor = makeSprite(scene);
+  let ax, ay;
   if (reverse) {
     // The room draws at four CSS pixels per sprite pixel. Start at the
     // live paw position, even after a jump to a different shelf.
     const box = sill.getBoundingClientRect();
     const scale = box.width * sx / sill.width;
-    actor = { scale, draw: window.createSillCat(paintPixel).drawShelf };
+    actor.scale = scale;
     ax = (box.left + box.width / 2) * sx;
     ay = box.top * sy + 23 * scale;
     ctx.filter = getComputedStyle(sill).filter;
     sill.style.visibility = 'hidden';
   } else {
     link.style.position = 'relative';
-    actor = cat.jumpToLink(paintPixel);
     ax = actor.x + rect.left * sx;
     ay = actor.y + rect.top * sy;
   }
@@ -185,18 +294,15 @@ export async function depart(link, signal, reverse) {
     const press = reverse ? ease(clamp((f - .65) / .35)) * (1 - .24 * ease(clamp(pulse)))
       : ease(clamp((ms - land - 35) / 93)) * (1 - ease(clamp((ms - tap - 76) / 89)));
     const size = reverse ? actor.scale : actor.scale + (1 - actor.scale) * ease(f);
-    pitch = reverse ? .38 * ease(clamp(f * 3)) + .09 * arc
+    const pitch = reverse ? .38 * ease(clamp(f * 3)) + .09 * arc
       : (f - .5) * .88 * arc * direction + direction * press * .08;
-    pixels.fill(0);
-    actor.draw(seconds, {
+    ctx.clearRect(0, 0, overlay.width, overlay.height);
+    actor.render(ctx, x, y, size, pitch, seconds, {
       stand: ease(clamp(ms / gather)), view: 0, direction, stride: .85 + .35 * f,
       trot: reverse ? Math.max(arc, .75 * press) : arc, flight: f, airborne: f > 0 && (reverse || f < 1),
       tap: reverse ? 0 : press, reachUp: reverse ? press : 0,
       landing: (ms > gather * .7 && !f) || (!reverse && ms >= land && ms < land + 80)
     });
-    brush.putImageData(frame, 0, 0);
-    ctx.clearRect(0, 0, overlay.width, overlay.height);
-    ctx.drawImage(sprite, Math.round(x - 24 * size), Math.round(y - 32 * size), Math.round(48 * size), Math.round(44 * size));
     if (!reverse && ms >= land) link.style.top = Math.round(press * 2) + 'px';
     if (pulse > 0) {
       ctx.fillStyle = '#f3ac52';
@@ -211,11 +317,9 @@ export async function depart(link, signal, reverse) {
   if (signal.aborted || reduced.matches) return;
   // Two screen samples per axis keep fine type within each artwork pixel.
   const frameCanvas = layer(overlay.width * 2, overlay.height * 2);
-  snapshot(frameCanvas.getContext('2d'), text, overlay);
   try {
-    const origin = reverse ? { view: windowBounds() }
-      : { x: hit.x / innerWidth, y: hit.y / innerHeight };
-    sessionStorage.setItem(key, JSON.stringify({ ...origin, reverse, created: Date.now(), src: frameCanvas.toDataURL() }));
+    const paws = { x: bx, y: by + (reverse ? 4 : 0), scale: reverse ? actor.scale : 1, direction };
+    saveShot(capture(frameCanvas, text, overlay, scene, paws), reverse);
   } catch { /* Ordinary navigation is still available without storage. */ }
 }
 
@@ -228,6 +332,7 @@ export async function arrive(packet, img) {
     const ctx = cover.getContext('2d', { willReadFrequently: true });
     ctx.drawImage(img, 0, 0);
     img.replaceWith(cover);
+    const saved = restoreShot(packet, cover).catch(() => null);
     // Ignore taps on the moving pixels, including double-clicks carried
     // through from the home page. They shouldn't send the room cat running.
     cover.addEventListener('click', event => event.stopPropagation());
@@ -235,112 +340,18 @@ export async function arrive(packet, img) {
     // The painted frames are ready with the room. Original photos can
     // continue loading independently for the hover reveal.
     await Promise.race([document.fonts.ready, new Promise(resolve => setTimeout(resolve, 1800))]);
-    const text = await labels;
+    const [text, source] = await Promise.all([labels, saved]);
     await nextFrame();
-    if (run.signal.aborted) return;
-    if (packet.reverse) {
-      if (!window.setReading?.(false)) return;
-      // Measure Read on the returning page so the same paths also work
-      // after opening the bookshelf directly or rotating the screen.
-      const read = document.querySelector('.home a[href="sparkles/"]').getBoundingClientRect();
-      packet.x = (read.left + read.width / 2) / innerWidth;
-      packet.y = (read.top + read.height / 2) / innerHeight;
-    } else if (!document.querySelector('.bookcase.painted')) return;
-    const target = layer(cover.width, cover.height).getContext('2d', { willReadFrequently: true });
-    snapshot(target, text);
-    const before = ctx.getImageData(0, 0, cover.width, cover.height);
-    const after = target.getImageData(0, 0, cover.width, cover.height);
-    await scatter(ctx, before, after, packet, run.signal);
+    if (run.signal.aborted || !source || reduced.matches) return;
+    const scene = packet.reverse && window.setReading?.(true);
+    if (packet.reverse ? !scene : !document.querySelector('.bookcase.painted')) return;
+    const target = capture(layer(cover.width, cover.height), text, null, scene);
+    const [outside, room] = packet.reverse ? [target, source] : [source, target];
+    const render = windowReveal(ctx, outside, room, makeSprite(scene).render, packet.reverse);
+    await play(1920, t => render(packet.reverse ? 1 - t : t), run.signal);
   } finally {
+    if (packet.reverse) window.setReading?.(false);
     window.removeEventListener('pagehide', stop);
     cover.remove();
   }
-}
-
-// Give every outdoor pixel exactly one room pixel. Fill the window in
-// landscape order, distributing narrow columns over neighboring source
-// columns. The snow below the vista supplies the walls, frames and books.
-function destinations(w, h, view = windowBounds()) {
-  const left = Math.round(w * clamp(view.left));
-  const right = Math.round(w * clamp(view.right));
-  const top = Math.round(h * clamp(view.top));
-  const bottom = Math.round(h * clamp(view.bottom));
-  const width = right - left, height = bottom - top;
-  const order = new Int32Array(w * h).fill(-1);
-  const row = new Uint32Array(w);
-  for (let y = 0; y < height; y++) {
-    for (let x = 0; x < width; x++) {
-      const column = Math.floor((x * height + y) * w / (width * height));
-      order[row[column]++ * w + column] = (top + y) * w + left + x;
-    }
-  }
-  let source = 0;
-  for (let y = 0; y < h; y++) {
-    for (let x = 0; x < w; x++) {
-      if (x >= left && x < right && y >= top && y < bottom) continue;
-      while (order[source] !== -1) source++;
-      order[source++] = y * w + x;
-    }
-  }
-  return order;
-}
-
-function mix(a, b, t) {
-  const u = 256 - t;
-  return 0xff000000 | ((((a & 0xff00ff) * u + (b & 0xff00ff) * t) >>> 8) & 0xff00ff)
-    | ((((a & 0xff00) * u + (b & 0xff00) * t) >>> 8) & 0xff00);
-}
-
-async function scatter(ctx, before, after, hit, signal) {
-  const stride = before.width, w = stride / 2, h = before.height / 2;
-  // Keep the same outdoor-to-room pairing and gusts in both directions.
-  // Rewind the clock on return, sampling the current scenes at both ends.
-  const src = new Uint32Array((hit.reverse ? after : before).data.buffer);
-  const dst = new Uint32Array((hit.reverse ? before : after).data.buffer);
-  const frame = ctx.createImageData(before.width, before.height);
-  const pixels = new Uint32Array(frame.data.buffer);
-  const n = w * h;
-  const order = destinations(w, h, hit.view);
-  const vx = new Float32Array(n), vy = new Float32Array(n);
-  const delay = new Float32Array(n), rate = new Float32Array(n);
-  const diagonal = Math.hypot(w, h);
-  // The same paw tap produces the same trajectories on every visit.
-  let seed = 7391;
-  const random = () => ((seed = Math.imul(seed, 1664525) + 1013904223 >>> 0) / 4294967296);
-  for (let i = 0; i < n; i++) {
-    const x = i % w - hit.x * w, y = Math.floor(i / w) - hit.y * h;
-    const r = Math.hypot(x, y);
-    const gust = Math.sin(x * 13 / w + y * 7 / h);
-    const force = (.055 + .085 * random()) * diagonal / Math.max(1, r);
-    vx[i] = force * (.51 * x - .58 * y) + w * (.065 * gust + .056 * (random() - .5));
-    vy[i] = force * (.51 * y + .58 * x) - h * (.09 + .05 * gust + .085 * (random() - .5));
-    delay[i] = .42 * r / diagonal + .035 * random();
-    rate[i] = 1 / (1 - delay[i] - .05 * random() - .18 * (1 - Math.floor(order[i] / w) / h));
-  }
-
-  // A single moving layer. Only empty space shows through the gaps.
-  // Each point carries the four CSS samples of ONE original art pixel.
-  const sky = src[0];
-  const gap = mix(sky, src[src.length - 1], 150);
-  await play(1660, progress => {
-    const time = hit.reverse ? 1 - progress : progress;
-    pixels.fill(gap);
-    for (let i = 0; i < n; i++) {
-      const j = order[i];
-      const sx = i % w, sy = (i / w) | 0;
-      const tx = j % w, ty = (j / w) | 0;
-      const t = ease(clamp((time - delay[i]) * rate[i]));
-      const arc = 4 * t * (1 - t);
-      const x = Math.round(sx + (tx - sx) * t + vx[i] * arc);
-      const y = Math.round(sy + (ty - sy) * t + vy[i] * arc);
-      if (x < 0 || x >= w || y < 0 || y >= h) continue;
-      const a = 2 * (sy * stride + sx), b = 2 * (ty * stride + tx), p = 2 * (y * stride + x);
-      const tint = Math.round(256 * t);
-      pixels[p] = mix(src[a], dst[b], tint);
-      pixels[p + 1] = mix(src[a + 1], dst[b + 1], tint);
-      pixels[p + stride] = mix(src[a + stride], dst[b + stride], tint);
-      pixels[p + stride + 1] = mix(src[a + stride + 1], dst[b + stride + 1], tint);
-    }
-    ctx.putImageData(frame, 0, 0);
-  }, signal);
 }
