@@ -1307,6 +1307,7 @@
       const change = light && light.update(background, Date.now());
       if (windowView && change) canvas.dispatchEvent(new CustomEvent('tahoelight', { detail: change }));
       pixels.set(background);
+      light?.stargaze(pixels, seconds);
       const wind = still.matches ? 0 : seconds * 1.25;
       const reflected = light ? light.reflected : drift;
       for (const p of shimmer) {
@@ -1321,10 +1322,11 @@
       if (cat) drawCat(seconds);
       if (drawLake) drawLake(background, pixels, still.matches ? 0 : seconds, change);
       ctx.putImageData(frame, 0, 0);
+      return !!light?.trail;
     }
 
     function drawCat(seconds) {
-      cat.draw(seconds, still.matches, reading);
+      cat.draw(seconds, still.matches, reading, snowControl?.value !== 0);
       // Keep trunks and the snowy edges of crossing boughs solid. Inside
       // dense needles the cat is in shade, with the branch pattern above it.
       const [x, y] = cat.position();
@@ -1357,9 +1359,10 @@
   function animate() {
     clearTimeout(timer);
     if (document.hidden || !scene) return;
-    scene.draw(performance.now() / 1000);
+    const meteor = scene.draw(performance.now() / 1000);
     if (!still.matches || scene.cat?.hasTracks()) {
-      const delay = scene.cat?.isClimbing() ? 16 : scene.cat?.isWalking() ? 33 : still.matches ? 250 : 50;
+      const delay = scene.cat?.isClimbing() || (meteor && !still.matches) ? 16 :
+        scene.cat?.isWalking() ? 33 : still.matches ? 250 : 50;
       timer = setTimeout(animate, delay);
     } else if (window.createTahoeLight) {
       timer = setTimeout(animate, 10000);

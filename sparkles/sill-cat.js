@@ -229,6 +229,10 @@ window.sillCat = function sillCat(button, bookcase) {
 
   function render(seconds) {
     pixels.fill(0);
+    pose.resting = !action && !still.matches;
+    const { start, end } = position.surface;
+    // A fully stretched cat needs 13 sprite pixels on either side.
+    pose.roomy = position.surface === floor || min(position.x - start, end - position.x) >= 52;
     sprite.drawShelf(seconds, pose);
     ctx.putImageData(frame, 0, 0);
     if (!pose.airborne) {

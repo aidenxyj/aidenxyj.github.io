@@ -117,6 +117,7 @@
 
     function draw(background, scene, t, change) {
       if (change) relight(background, change);
+      const trail = light.trail;
       for (let y = 0; y < height; y++) {
         const d = (y + .5) / height;
         const row = (y >> 1) * w;
@@ -154,6 +155,12 @@
           if (sun[i] > .001) {
             const glare = .22 + .78 * smooth((ripple + .7 * chop - .52) * .64);
             c = blend(c, light.glint, sun[i] * glare * (1 - .38 * d));
+          }
+          // Sample the actual streak, clipped by the mountains above.
+          // A wave catches the light only when its reflected ray hits it.
+          if (trail && mirror >= 0 && p + w < trail.length) {
+            const power = trail[p] + (trail[p + w] - trail[p]) * (sy % 1);
+            if (power) c = blend(c, 0xffffedcf, power / 255 * (.56 + .24 * Math.tanh(ripple)));
           }
           // Snow falling in front of the lake keeps its original pixel size.
           const at = start * w + i;

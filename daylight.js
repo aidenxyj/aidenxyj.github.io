@@ -97,7 +97,8 @@
 
   // Both edges use relative drags. Keep vertical scrolling and pinch zoom
   // available, and commit only completed gestures to this tab's session.
-  let activeSlider, clock;
+  let activeSlider, clock, snowfall, skyScene;
+  const still = matchMedia('(prefers-reduced-motion: reduce)');
   function edgeSlider(redraw, { name, label, key, initial, maximum, describe, slide, step }) {
     const zone = document.createElement('div');
     zone.className = 'edge-slider ' + name;
@@ -110,9 +111,10 @@
     zone.append(badge);
     document.body.append(zone);
 
-    let value = initial, drag, timer, frame;
+    let value = initial, drag, timer, frame, paused = false;
+    const current = () => paused ? 0 : value;
     function readout() {
-      const { now, text, display } = describe(value);
+      const { now, text, display } = describe(current());
       zone.setAttribute('aria-valuenow', now);
       zone.setAttribute('aria-valuetext', text);
       badge.textContent = display;
@@ -138,6 +140,7 @@
     }
     function change(next) {
       activeSlider = zone;
+      paused = false;
       value = next;
       if (!frame) frame = requestAnimationFrame(() => {
         frame = 0;
@@ -155,7 +158,7 @@
       if (drag || !event.isPrimary || event.button !== 0) return;
       event.preventDefault();
       zone.setPointerCapture(event.pointerId);
-      drag = { id: event.pointerId, x: event.clientX, y: event.clientY, original: value, width: zone.clientWidth };
+      drag = { id: event.pointerId, x: event.clientX, y: event.clientY, original: current(), width: zone.clientWidth };
     });
     function move(event) {
       if (drag?.id !== event.pointerId) return;
@@ -182,20 +185,37 @@
     zone.addEventListener('pointercancel', cancel);
     window.addEventListener('blur', cancel);
     zone.addEventListener('keydown', event => {
-      const next = step(value, event.key, event.shiftKey);
+      const next = step(current(), event.key, event.shiftKey);
       if (next === undefined) return;
       event.preventDefault();
       change(next);
       save();
     });
     document.addEventListener('keydown', event => {
-      if (event.key === 'Escape' && activeSlider === zone && (value !== initial || drag)) {
+      if (event.key === 'Escape' && activeSlider === zone && (current() !== initial || drag)) {
         drag = null;
         change(initial);
         save();
       }
     });
-    return { zone, get value() { return value; } };
+    // The words in the bio set this same slider, without covering the sky
+    // with its drag readout. Escape still returns to the live clock.
+    function select(next) {
+      activeSlider = zone;
+      drag = null;
+      zone.classList.remove('show-value');
+      value = next;
+      readout();
+      save();
+      redraw();
+    }
+    // Hold the saved snowfall while watching for meteors. An explicit
+    // adjustment of the snow slider always wins over the pause.
+    function pause(on) {
+      paused = on;
+      readout();
+    }
+    return { zone, select, pause, get paused() { return paused; }, get value() { return current(); } };
   }
 
   window.installSkyClock = function (redraw) {
@@ -218,12 +238,32 @@
         if (key === 'ArrowRight') return value + delta;
       }
     });
+    for (const word of document.querySelectorAll('.sky-word')) {
+      word.addEventListener('click', () => {
+        const stars = word.dataset.sky === 'stars';
+        const now = Date.now(), shown = now + clock.value;
+        const [h, m] = format.format(shown).split(':').map(Number);
+        // Search the displayed Tahoe afternoon for the descending sun.
+        // Use the horizon for sunset and a fully dark sky for stargazing.
+        let lo = shown + (720 - h * 60 - m) * minute, hi = lo + 720 * minute;
+        while (hi - lo > 1000) {
+          const mid = (lo + hi) / 2;
+          if (sunAt(mid).altitude > (stars ? -14 : horizon)) lo = mid;
+          else hi = mid;
+        }
+        const offset = round((lo + hi) / 2 - now);
+        skyScene = { stars, offset, start: performance.now() };
+        snowfall.pause(stars);
+        if (scrollY > 0) window.scrollTo({ top: 0, behavior: still.matches ? 'instant' : 'smooth' });
+        clock.select(offset);
+      });
+    }
     return clock.zone;
   };
 
   window.installSnowfall = function (redraw) {
     const limit = value => max(0, min(100, round(value)));
-    return edgeSlider(redraw, {
+    snowfall = edgeSlider(redraw, {
       name: 'snowfall', key: 'tahoe-snowfall', initial: 25, maximum: 100,
       label: 'Snowfall. Arrow keys adjust intensity. Escape restores light snow.',
       describe(now) {
@@ -239,6 +279,34 @@
         if (key === 'End') return 100;
       }
     });
+    // Carry a clear night through the bookshelf window and back. A reload
+    // resets the clock offset, so it also returns to the ordinary weather.
+    const key = 'tahoe-meteors';
+    window.addEventListener('pagehide', () => {
+      try {
+        if (skyScene?.stars) {
+          sessionStorage.setItem(key, JSON.stringify({ offset: skyScene.offset,
+            start: performance.timeOrigin + skyScene.start + .72 * (skyScene.duration ?? 0),
+            paused: snowfall.paused }));
+        } else sessionStorage.removeItem(key);
+      } catch { /* Local to this page when session storage is unavailable. */ }
+    });
+    function resume() {
+      try {
+        const saved = JSON.parse(sessionStorage.getItem(key));
+        if (saved && clock.value && saved.offset === clock.value) {
+          skyScene = { stars: true, offset: saved.offset, start: saved.start - performance.timeOrigin,
+            duration: 0, done: true };
+          snowfall.pause(saved.paused);
+          activeSlider = clock.zone;
+        }
+      } catch { /* Ignore unavailable or invalid session data. */ }
+    }
+    resume();
+    window.addEventListener('pageshow', event => {
+      if (event.persisted) { resume(); redraw(); }
+    });
+    return snowfall;
   };
 
   window.createTahoeLight = function ({ w, shore, lakeHeight, pixels, skyMask, skyRows = 0, noise, smooth, colors,
@@ -266,17 +334,42 @@
     const cloudShadow = id.get(drift);
     const reflection = new Float32Array(w * Math.ceil(lakeHeight));
     const lit = new Map();
-    const light = { reflection, update, tint: c => lit.get(c) ?? c };
+    const light = { reflection, update, stargaze, tint: c => lit.get(c) ?? c };
     let lastTick, lastAngle, wasMorning;
     const [star, gold, goldLight, cool] = colors(0xf2f8ff, 0xffce83, 0xfff7d5, 0x6378b2);
 
     function update(background, now) {
       now += clock?.value ?? 0;
+      // A manual change of time immediately takes over from either shortcut.
+      if (skyScene && skyScene.offset !== clock.value) {
+        skyScene = null;
+        snowfall.pause(false);
+      }
       const tick = Math.floor(now / 10000);
-      if (lastTick === tick) return;
-      lastTick = tick;
-      const { altitude, morning } = sunAt(now);
-      const angle = min(18, max(-12, altitude));
+      if (lastTick === tick && (!skyScene || skyScene.done)) return;
+      let { altitude, morning } = sunAt(now);
+      let angle = min(18, max(-12, altitude));
+      // A tab left open overnight follows the clock into daylight.
+      if (skyScene?.stars && skyScene.done && angle >= -4) {
+        skyScene = null;
+        snowfall.pause(false);
+      }
+      // Travel only through the visible range of sun angles. Use the
+      // existing scene loop, even if the reader changes their mind mid-fade.
+      if (skyScene && !skyScene.done) {
+        const scene = skyScene;
+        if (scene.from === undefined) {
+          scene.from = lastAngle ?? angle;
+          scene.duration = min(1850, abs(angle - scene.from) * 55 + 450);
+          if (abs(angle - scene.from) < .1 || still.matches) scene.duration = 0;
+        }
+        const t = scene.duration && !still.matches ? (performance.now() - scene.start) / scene.duration : 1;
+        if (t < 1) {
+          angle = scene.from + (angle - scene.from) * smooth(t);
+          morning = wasMorning && scene.stars;
+        } else scene.done = true;
+      }
+      lastTick = skyScene && !skyScene.done ? undefined : tick;
       if (angle === lastAngle && morning === wasMorning) return;
       lastAngle = angle;
       wasMorning = morning;
@@ -390,6 +483,83 @@
         }
       }
       return { morning, sunX, warm, dark, daylight, sunlight: smooth((angle + 2.3) / 4) };
+    }
+
+    // Keep the trail on the same pixel grid as the ridgeline. The lake
+    // samples its brightness through the same moving waves as the peaks.
+    const [ice, pearl] = colors(0xa5cbff, 0xfff9e5);
+    let pinpoints, trail;
+    function stargaze(frame, seconds) {
+      light.trail = null;
+      if (!skyScene?.stars) return;
+      const elapsed = seconds - (skyScene.start + .72 * skyScene.duration) / 1000;
+      if (!still.matches && elapsed < 0) return;
+      if (!pinpoints) {
+        pinpoints = [];
+        trail = new Uint8Array(skyMask.length);
+        for (let p = w; p < skyMask.length; p++) {
+          if (!skyMask[p] || noise(p, 329) < .993) continue;
+          pinpoints.push({ p, phase: 6 * noise(p, 718), power: noise(p, 521) });
+        }
+      }
+      const fade = smooth((-lastAngle - 4) / 7) * (still.matches ? 1 : smooth(elapsed / .85));
+      for (const { p, phase, power } of pinpoints) {
+        const strength = fade * (.38 + .48 * power + .12 * sin(phase + seconds * (1 + power)));
+        frame[p] = blend(frame[p], power > .83 ? goldLight : star, strength);
+      }
+
+      // Let the slower trails overlap. Draw every active crossing into
+      // one brightness map so the lake sees all of them on the same frame.
+      const interval = 1.5, slowdown = 1.8;
+      const time = still.matches ? .68 * slowdown : elapsed - .5;
+      if (time < 0) return;
+      const latest = Math.floor(time / interval);
+      for (let n = max(0, latest - 2); n <= latest; n++) {
+        const age = time - n * interval - (n ? noise(n, 912) * .85 : 0);
+        const duration = slowdown * (n ? .65 + noise(n, 389) * .44 : .94);
+        const t = age / duration;
+        if (t < 0 || t > 1.34) continue;
+        if (!light.trail) {
+          trail.fill(0);
+          light.trail = trail;
+        }
+        meteor(frame, n, t, fade);
+      }
+    }
+
+    function meteor(frame, n, t, fade) {
+      const direction = n && noise(n, 60) > .53 ? 1 : -1;
+      const span = min(w * .42, shore * (1.85 + 1.4 * noise(n, 87)));
+      const center = w * (n ? .39 + .37 * noise(n, 901) : .61);
+      const x0 = center - direction * span / 2;
+      const y0 = 1 + .07 * shore * noise(n, 262);
+      const drop = shore * (.24 + .14 * noise(n, 693));
+      const length = .52, strength = fade * smooth(t / .16) * (1 - smooth((t - .88) / .46));
+      function glow(x, y, amount) {
+        const p = y * w + x;
+        if (x < 0 || x >= w || !skyMask[p]) return;
+        const brightness = round(255 * min(1, strength * amount));
+        if (brightness <= trail[p]) return;
+        trail[p] = brightness;
+        const color = brightness > 210 ? pearl : brightness > 150 ? star : ice;
+        frame[p] = blend(frame[p], color, brightness / 255);
+      }
+      for (let i = 0; i <= length * span; i++) {
+        const u = t - i / span;
+        if (u < 0) break;
+        const x = round(x0 + direction * span * u), y = round(y0 + drop * u);
+        const power = (1 - (t - u) / length) ** 1.6;
+        glow(x, y, power * 1.24);
+        for (const side of [-1, 1]) {
+          glow(x, y + side, power * .34);
+          glow(x, y + 2 * side, power * .09);
+        }
+        if (i < 2) {
+          glow(x, y - 1, power * .85);
+          glow(x, y + 1, power * .85);
+          glow(x + direction, y, power);
+        }
+      }
     }
 
     function setText(snow) {

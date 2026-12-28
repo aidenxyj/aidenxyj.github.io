@@ -71,6 +71,23 @@ body {
   white-space: nowrap;
 }
 
+.sky-word {
+  appearance: none;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-style: italic;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.sky-word:focus-visible {
+  outline: 1px dotted currentColor;
+  outline-offset: 2px;
+}
+
 .heavenly p:not(:last-of-type) {
   margin-bottom: 17px;
 }
@@ -167,7 +184,7 @@ body {
   height: clamp(44px, 6svh, 60px);
 }
 /* A link can pass through the bottom strip on a short or scrolled page. */
-.heavenly .home a {
+.heavenly .home :is(a, .sky-word) {
   position: relative;
   z-index: 2;
 }

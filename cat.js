@@ -77,6 +77,17 @@ window.createSnowCat = function createSnowCat({
     '..wwcsccoomm',
     '..sscssmmbb.'
   ];
+  // Hind legs folded underneath, with the forepaws tucked under the chin.
+  const curled = [
+    '........lll....',
+    '......llomolo..',
+    '....llooolomol.',
+    '...looloooooom.',
+    '..cwolloolooomm',
+    '.cwwwcccooooomm',
+    'cwwcccssmmmmmb.',
+    '.sssssssssssb..'
+  ];
   const seatedChest = [
     '..ocwwwco..',
     '..lcwwwcl..',
@@ -388,6 +399,7 @@ window.createSnowCat = function createSnowCat({
     '.sscssmmm.'
   ]);
   sizes(seatedChest, trim(seatedChest, [5], [5]), trim(seatedChest, [4, 6], [3, 7]));
+  sizes(curled, trim(curled, [4], [5]), trim(curled, [3, 5], [4, 7, 10]));
   sizes(seatedToward, trim(seatedToward, [3], [4]), trim(seatedToward, [3, 6], [4, 8]));
   sizes(risingToward, trim(risingToward, [3], [4]), trim(risingToward, [3, 6], [4, 8]));
   sizes(seatedBack, trim(seatedBack, [3], [5]), trim(seatedBack, [3, 6], [3, 7]));
@@ -448,6 +460,7 @@ window.createSnowCat = function createSnowCat({
   const prints = [];
   const powder = [];
   let still = false, onShelf = false, tap = 0, reachUp = 0;
+  let idle, nextIdle = 0;
   const walkingOnSnow = () => standing >= .72 && !running && !jump && !skis && !onShelf && lakeProgress === null;
   // Side is anatomical. It stays with the paw even if the cat turns around.
   const paws = [-1, 1].map(side => ({
@@ -618,6 +631,7 @@ window.createSnowCat = function createSnowCat({
   }
 
   function moveTo(tx, ty, seconds, fast = false, tree, pickup = false, lake = false) {
+    idle = null;
     if (lakeProgress !== null) {
       // Reversing in the pass retraces the same path. Keep the latest
       // click for normal navigation once the cat reaches open snow.
@@ -1224,21 +1238,25 @@ window.createSnowCat = function createSnowCat({
     }
   }
 
-  function head(rows, left, top, seconds) {
+  function head(rows, left, top, seconds, eyesClosed = false, earFlick = 0) {
+    const bothEyes = rows === toward || rows === front;
     if (sizeStep >= 2) rows = smallFaces.get(rows);
     const ratio = min(1, scale * 16 / 13);
     left = round((left + 4) * scale) - Math.floor(rows[0].length / 2) * ratio;
     top = round(top * (1 - sizeStep / 16));
     const alert = seconds < lookUntil;
-    const blink = !standing && seconds % 6.7 > 6.55;
+    const blink = eyesClosed || (!standing && seconds % 6.7 > 6.55);
     for (let row = 0; row < rows.length; row++) {
       for (let col = 0; col < rows[row].length; col++) {
         const c = rows[row][col];
         if (c === '.') continue;
         const ear = row === 0 && alert;
-        const tilt = ear ? lookSide * facing : 0;
+        const tilt = ear ? lookSide * facing : row === 0 && col < 4 ? earFlick : 0;
+        // Extend a sleeping eyelid away from the nose, even on the small face.
+        const inner = bothEyes && col < 4 ? col + 1 : col - 1;
+        const lid = (blink && c === 'k') || (eyesClosed && rows[row][inner] === 'k');
         pixel(left + col * ratio + (ear && !tilt ? Math.sign(4 - col) : tilt), (top + row) * ratio,
-          blink && c === 'k' ? gingerDark : fur[c]);
+          lid ? gingerDark : fur[c]);
       }
     }
     if (sizeStep === 0 && (rows === front || rows === toward || rows === profile)) {
@@ -1587,6 +1605,190 @@ window.createSnowCat = function createSnowCat({
     if (inFront) drawSkis(mouth);
   }
 
+  // Ease into a gesture, hold, and ease out. Times are in seconds, so
+  // these poses have the same cadence on the snow and on a book.
+  function gesture(t, start, peak, hold, end) {
+    return smooth((t - start) / (peak - start)) * (1 - smooth((t - hold) / (end - hold)));
+  }
+
+  function pawTo(u, v, reach = 0) {
+    const elbow = [-2.5 - 2 * reach, -4.2 - reach];
+    stroke([-2, -7], elbow, gingerLight, 3);
+    stroke([elbow[0] + 1, elbow[1]], [u + 1, v], furShadow, 2);
+    stroke(elbow, [u, v], cream, 2);
+    stroke([u, v], [u - 1, v], ivory, 2);
+    block(u, v - 1, ivory);
+    block(u, v + 1, furShadow);
+  }
+
+  function wash(seconds, t) {
+    const lift = gesture(t, .22, .65, 2.96, 3.4);
+    const lick = gesture(t, .64, .86, .92, 1.07) + gesture(t, 1.12, 1.34, 1.39, 1.55);
+    const rub = gesture(t, 1.58, 1.94, 2.03, 2.34) + gesture(t, 2.35, 2.63, 2.72, 3.04);
+    tail(seconds, 0);
+    sprite(seated, -6, -9);
+    const turn = gesture(t, .16, .54, 1.47, 1.74);
+    head(turn > .54 ? profile : toward, -6 - 2 * turn, -16 + lift + lick + rub, seconds, lick > .4 || rub > .2);
+    if (lift > .06) {
+      const u = -3 - 3.5 * lift + 1.7 * rub, v = -1 - 5.4 * lift - 5.5 * rub;
+      pawTo(u, v);
+      if (lick > .55) block(-6, -7, innerEar);
+    }
+  }
+
+  function catchFlake(seconds, t, snowing) {
+    const look = gesture(t, .1, .48, 1.45, 1.95);
+    const spring = gesture(t, 1.18, 1.46, 1.52, 1.9);
+    const reach = gesture(t, .8, 1.06, 1.72, 2.05);
+    const follow = gesture(t, 1.64, 2.1, 2.42, 2.82);
+    tail(seconds, 0);
+    sprite(seated, -6, -9);
+    head(look > .65 && t < 1.5 ? lookingUp : look + follow > .35 ? profile : toward,
+      -6 - look - spring - follow, -16 - look + 2 * follow, seconds);
+    if (reach > .04) pawTo(-3 - 3 * reach - 4 * spring, -1 - 4 * reach - 5 * spring, reach + spring);
+
+    // A near flake drifts within reach, then glances off the leading paw.
+    if (!snowing || t > 2.35) return;
+    const after = max(0, t - 1.46);
+    const u = -11 - 1.8 * sin(t * PI / 1.46) - 7 * after;
+    const v = -10 + (after ? -9 * after + 26 * after * after : (t - 1.46) * 12);
+    const opacity = gesture(t, 0, .3, 1.94, 2.35);
+    const px = round(x + u * facing * scale), py = round(y + v * scale);
+    ground(px, py, white, opacity);
+    ground(px - facing, py, shade, .8 * opacity);
+    ground(px, py + 1, blue, .85 * opacity);
+  }
+
+  function shake(seconds, t, snowing) {
+    const intensity = gesture(t, .27, .42, 1.02, 1.35);
+    const swing = intensity * sin((t - .27) * PI * 8);
+    tail(seconds, 0);
+    sprite(seated, -6, -9);
+    const ear = round(swing + gesture(t, 1.41, 1.46, 1.53, 1.63));
+    head(toward, -6 + 1.7 * swing, -16 + intensity, seconds, intensity > .3, ear);
+    if (!snowing) return;
+    for (let i = 0; i < 8; i++) {
+      const side = i % 2 ? -1 : 1;
+      const dt = t - .38 - .1 * Math.floor(i / 2);
+      if (dt < 0 || dt > .55) continue;
+      const u = -2 + side * (3 + (12 + i) * dt);
+      const v = -15 - (10 + i % 3 * 6) * dt + gravity * dt * dt / 2;
+      if (v > 0) continue;
+      const px = round(x + u * facing * scale), py = round(y + v * scale);
+      const opacity = 1 - smooth((dt - .15) / .4);
+      ground(px, py, white, opacity);
+      ground(px, py + 1, shade, opacity);
+    }
+  }
+
+  // Keep the rear paws planted while the shoulders sink and the front
+  // paws slide forward. The lifted tail follows the hips.
+  function stretch(seconds, t) {
+    const rise = gesture(t, 0, .68, 2.36, 3.22);
+    const bow = gesture(t, .43, 1.24, 1.89, 2.73);
+    const lift = gesture(t, .22, 1.09, 2.22, 3.13);
+    if (rise < .52) {
+      tail(seconds, 0);
+      if (rise < .24) sprite(seated, -6, -9);
+      else sprite(crouch, -7, -9);
+    } else {
+      const hip = -4 - 4 * rise, shoulder = -6 - 1.5 * rise + 4 * bow;
+      const reach = -4 - 3 * bow;
+      for (let i = 0; i <= 20; i++) {
+        const f = i / 20;
+        const u = 4 + 9 * f - lift * (7 * f ** 3 - 2 * sin(PI * f));
+        const v = mix(-2 + sin(PI * f) - 1.4 * f ** 3, hip - 10 * f + .8 * sin(PI * f) - sin(2 * seconds) * f ** 3, lift);
+        block(u + lift, v + 1 - lift, f > .8 ? gingerDark : russet);
+        block(u, v, f > .8 || (f > .43 && f < .55) ? russet : ginger);
+      }
+      for (const side of [1, -1]) {
+        const back = 3 + side * 1.4;
+        stroke([back, hip], [back - 1, -3], side > 0 ? gingerDark : ginger, 3);
+        stroke([back - 1, -3], [back, 0], side > 0 ? russet : gingerLight, 2);
+        stroke([back - 1, 0], [back, 0], furShadow);
+        const paw = [-4 - 7 * bow + side, 0];
+        stroke([reach, shoulder], [reach + .7, -2], side > 0 ? furShadow : cream, 2);
+        stroke([reach + .7, -2], paw, side > 0 ? cream : ivory, 2);
+        stroke([paw[0] - 1, 0], paw, furShadow);
+      }
+      for (let u = round(reach) - 1; u <= 5; u++) {
+        const f = (u - reach + 1) / (6 - reach);
+        const spine = mix(shoulder, hip, smooth(f)) + .8 * bow * sin(PI * f);
+        const depth = 2.55 + 1.1 * sin(1.5 * PI * f) ** 2;
+        const top = round(spine - depth + (u === 5 ? 1.3 : 0)), bottom = min(-1, round(spine + depth));
+        for (let v = top; v <= bottom; v++) {
+          const color = u === 5 || v === bottom && f > .6 ? russet : v === top ? gingerLight :
+            v === bottom ? cream : f < .19 ? ivory : f < .25 ? cream :
+            (u === 3 || u === 0) && v < top + 3 ? russet : ginger;
+          block(u, v, color);
+        }
+      }
+    }
+    head(rise > .32 ? profile : toward, -6 - 2 * rise - 3 * bow, -16 + 2 * rise + 6 * bow, seconds, bow > .8);
+  }
+
+  function nap(seconds, t, duration) {
+    const settle = gesture(t, 0, 1.4, duration - 1.2, duration);
+    const curl = gesture(t, .52, 1.92, duration - 1.42, duration - .32);
+    const breath = .5 - .5 * cos(2 * PI * t / 3.65);
+    if (settle < .54) {
+      tail(seconds, 0);
+      if (settle < .28) sprite(seated, -6, -9);
+      else sprite(crouch, -7, -9);
+    } else {
+      sprite(curled, -7, -7);
+      if (breath > .55) stroke([1, -8], [3, -8], gingerLight);
+      // The tail sweeps around the front of the paws and under the nose.
+      for (let i = 0; i <= 20; i++) {
+        const f = i / 20;
+        const u = 5 + mix(7, -10, curl) * f + 2 * sin(f * PI) * curl;
+        const v = -2 + 1.5 * sin(.8 * PI * f) - 1.2 * f ** 3 * curl;
+        block(u, min(0, v + 1), f > .75 ? gingerDark : russet);
+        block(u, v, f > .75 || (f > .42 && f < .55) ? russet : ginger);
+      }
+    }
+    head(toward, -6 - 2 * settle + curl, -16 + 8 * settle, seconds, settle > .77);
+    if (curl > .7) {
+      stroke([1, -1], [4 - 8 * curl, -1], ginger);
+      stroke([1, 0], [4 - 8 * curl, 0], russet);
+      stroke([4 - 8 * curl, -1], [3 - 8 * curl, -1], russet, 2);
+    }
+  }
+
+  function glance(seconds, t) {
+    const turn = gesture(t, .16, .69, 1.82, 2.42);
+    tail(seconds, 0);
+    sprite(seated, -6, -9);
+    head(turn > .55 ? profile : toward, -6 - turn, -16 - turn, seconds,
+      false, round(gesture(t, .9, 1, 1.07, 1.19)));
+  }
+
+  // Keep the sequence across walks, but wait for quiet before each gesture.
+  function idlePose(seconds, dt, snowing, roomy = true) {
+    if (!idle) idle = { start: seconds + 4.5 };
+    if (seconds < idle.start) return false;
+    if (view) {
+      turnToward(x - facing * 8, y, dt);
+      idle.start = seconds;
+      return false;
+    }
+    if (!idle.action) {
+      const actions = [[wash, 3.6], snowing ? [catchFlake, 3.25] : [glance, 2.5]];
+      if (roomy) actions.push([stretch, 3.25]);
+      if (snowing) actions.push([shake, 1.7]);
+      if (roomy) actions.push([nap, 18 + Math.random() * 12]);
+      [idle.action, idle.duration] = actions[nextIdle++ % actions.length];
+    }
+    const t = seconds - idle.start;
+    if (t >= idle.duration) {
+      idle = { start: seconds + 4.5 + Math.random() * 4 };
+      return false;
+    }
+    if (idle.action === nap) nap(seconds, t, idle.duration);
+    else idle.action(seconds, t, snowing);
+    return true;
+  }
+
   // The launch feeds directly into a continuous climb. Only the paws
   // stop on the bark. The spine keeps travelling while weight shifts.
   const gather = .22, launchTime = .26, gripTime = gather + launchTime;
@@ -1879,7 +2081,7 @@ window.createSnowCat = function createSnowCat({
       prints: prints.slice(), destination: redirect ? redirect.slice(0, 2) : path.length ? path[path.length - 1] : null };
   }
 
-  function draw(seconds, reducedMotion = false, hide = false) {
+  function draw(seconds, reducedMotion = false, hide = false, snowing = false) {
     const poseDt = previousTime == null ? 0 : min(.15, max(0, seconds - previousTime));
     still = reducedMotion;
     advance(seconds, reducedMotion);
@@ -1920,6 +2122,9 @@ window.createSnowCat = function createSnowCat({
     blades.length = 0;
     silhouette.clear();
     if (skiSpot && (climb || skisPlanted())) drawSkis();
+    const resting = !hide && !still && !climb && !jump && skisPlanted() &&
+      !standing && next >= path.length && lakeProgress === null;
+    if (!resting) idle = null;
     if (hide) return;
     if (reducedMotion) lookUntil = -Infinity;
     else spray(seconds, false);
@@ -1929,7 +2134,7 @@ window.createSnowCat = function createSnowCat({
     const time = reducedMotion ? 0 : seconds;
     if (balancing) skiPose(time, poseDt);
     else if (climb) treePose(time);
-    else pose(time);
+    else if (!resting || !idlePose(time, poseDt, snowing)) pose(time);
     if (!reducedMotion) spray(seconds, true);
   }
 
@@ -1949,7 +2154,8 @@ window.createSnowCat = function createSnowCat({
     tap = state.tap || 0;
     reachUp = state.reachUp || 0;
     compression = state.landing ? 1 : 0;
-    pose(seconds);
+    if (!state.resting) idle = null;
+    if (!state.resting || !idlePose(seconds, 0, false, state.roomy)) pose(seconds);
   }
 
   function isClimbing() {
