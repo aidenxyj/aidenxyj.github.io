@@ -1256,26 +1256,49 @@
 
     // Small, distant flakes fall more slowly. A shared breeze carries them
     // across the lake, with a little independent sway in each path.
-    const flakes = Array.from({ length: ceil(w * h / 1550) }, () => {
+    // The original light snowfall is 25%. Keep a stable pool so changing
+    // the density never moves the flakes that are already falling.
+    const lightSnow = ceil(w * h / 1550);
+    function flakeCount(level) {
+      // Leave the lighter settings alone and build to triple the old maximum.
+      const heavy = max(0, (level - 60) / 40);
+      return ceil(lightSnow * ((level / 25) ** 1.5 + 16 * heavy ** 2));
+    }
+    const flakes = Array.from({ length: flakeCount(100) }, () => {
       const near = rand();
       return {
         x: rand() * w, y: rand() * h, phase: rand() * Math.PI * 2,
         fall: 5 + 10 * near + 2 * rand(), sway: .55 + .5 * rand(),
-        opacity: .38 + .55 * near, large: near > .84
+        opacity: .38 + .55 * near, large: near > .84, visibility: 0
       };
     });
+    let lastSnow, active = 0;
     function snowfall(seconds) {
+      const count = flakeCount(snowControl?.value ?? 25);
+      const fade = lastSnow === undefined || still.matches ? 1 : 1 - Math.exp(-12 * (seconds - lastSnow));
+      lastSnow = seconds;
       const breeze = seconds * .15 + .55 * sin(seconds * .33);
       const flake = light ? light.flake : white;
-      for (const f of flakes) {
+      // Only visit extra flakes while they are fading out.
+      const limit = max(count, active);
+      active = count;
+      for (let i = 0; i < limit; i++) {
+        const f = flakes[i];
+        const target = i < count ? 1 : 0;
+        if (f.visibility !== target) {
+          f.visibility += (target - f.visibility) * fade;
+          if (Math.abs(target - f.visibility) < .005) f.visibility = target;
+        }
+        if (!f.visibility) continue;
+        if (i >= count) active = i + 1;
         const wind = breeze + .22 * sin(seconds * f.sway + f.phase);
         const x = floor((f.x + f.fall * wind + w) % w);
         const y = floor((f.y + f.fall * seconds) % h);
-        paint(x, y, flake, f.opacity);
+        paint(x, y, flake, f.opacity * f.visibility);
         if (f.large && x + 1 < w && y + 1 < h) {
-          paint(x + 1, y, flake, .65);
-          paint(x, y + 1, flake, .65);
-          paint(x + 1, y + 1, flake, .42);
+          paint(x + 1, y, flake, .65 * f.visibility);
+          paint(x, y + 1, flake, .65 * f.visibility);
+          paint(x + 1, y + 1, flake, .42 * f.visibility);
         }
       }
     }
@@ -1294,7 +1317,7 @@
         const color = light ? (gleam > .94 ? light.glint : light.ripple) : (gleam > .94 ? sky : blue);
         if (gleam > .2) stripe(r.x, r.y, r.len * gleam, color);
       }
-      if (!still.matches) snowfall(seconds);
+      snowfall(still.matches ? 0 : seconds);
       if (cat) drawCat(seconds);
       if (drawLake) drawLake(background, pixels, still.matches ? 0 : seconds, change);
       ctx.putImageData(frame, 0, 0);
@@ -1346,6 +1369,7 @@
   still.addEventListener('change', animate);
   document.addEventListener('visibilitychange', animate);
   const skyClock = window.installSkyClock?.(animate);
+  const snowControl = window.installSnowfall?.(animate);
 
   if (windowView) {
     // Keep the indoor cat in its original colors, out of the outdoor light.
@@ -1368,7 +1392,7 @@
 
   // Listen through the transparent page, preserving links, scrolling and selection.
   function targetAt(event) {
-    if (reading || !scene || event.target.closest('a, button, input, textarea, select, .sky-clock')) return;
+    if (reading || !scene || event.target.closest('a, button, input, textarea, select, .edge-slider')) return;
     const rect = canvas.getBoundingClientRect();
     const x = floor((event.clientX - rect.left) * canvas.width / rect.width);
     const y = floor((event.clientY - rect.top) * canvas.height / rect.height);

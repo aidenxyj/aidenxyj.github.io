@@ -95,38 +95,35 @@
     return ((a & 0xff000000) | (u << 16) | (g << 8) | r) >>> 0;
   }
 
-  // Adjust only the light. The cat, waves and snow keep their own clocks.
-  let offset = 0;
-  window.installSkyClock = function (redraw) {
+  // Both edges use relative drags. Keep vertical scrolling and pinch zoom
+  // available, and commit only completed gestures to this tab's session.
+  let activeSlider, clock;
+  function edgeSlider(redraw, { name, label, key, initial, maximum, describe, slide, step }) {
     const zone = document.createElement('div');
-    zone.className = 'sky-clock';
+    zone.className = 'edge-slider ' + name;
     zone.setAttribute('role', 'slider');
-    zone.setAttribute('aria-label', 'Lake Tahoe time. Arrow keys adjust time. Escape returns to live time.');
+    zone.setAttribute('aria-label', label);
     zone.setAttribute('aria-valuemin', 0);
-    zone.setAttribute('aria-valuemax', 1439);
+    zone.setAttribute('aria-valuemax', maximum);
     zone.tabIndex = 0;
-    const label = document.createElement('span');
-    zone.append(label);
+    const badge = document.createElement('span');
+    zone.append(badge);
     document.body.append(zone);
 
-    const key = 'tahoe-time-offset';
-    const minute = 60000;
-    const format = new Intl.DateTimeFormat('en-GB', {
-      timeZone: 'America/Los_Angeles', hour: '2-digit', minute: '2-digit'
-    });
-    let drag, timer, frame;
+    let value = initial, drag, timer, frame;
     function readout() {
-      const [h, m] = format.format(Date.now() + offset).split(':');
-      const text = (Number(h) % 12 || 12) + ':' + m + (h < 12 ? ' am' : ' pm') + ' PT';
-      zone.setAttribute('aria-valuenow', h * 60 + Number(m));
+      const { now, text, display } = describe(value);
+      zone.setAttribute('aria-valuenow', now);
       zone.setAttribute('aria-valuetext', text);
-      label.textContent = (offset ? '' : 'Live · ') + text;
+      badge.textContent = display;
     }
     function restore(reload) {
       try {
         if (reload) sessionStorage.removeItem(key);
-        offset = Number(sessionStorage.getItem(key)) || 0;
+        const stored = Number(sessionStorage.getItem(key) ?? initial);
+        value = Number.isFinite(stored) ? slide(stored, 0) : initial;
       } catch { /* Private browsing may limit the adjustment to this page. */ }
+      if (value !== initial) activeSlider = zone;
       readout();
     }
     restore(performance.getEntriesByType('navigation')[0]?.type === 'reload');
@@ -135,36 +132,37 @@
     });
     function save() {
       try {
-        if (offset) sessionStorage.setItem(key, offset);
+        if (value !== initial) sessionStorage.setItem(key, value);
         else sessionStorage.removeItem(key);
-      } catch { /* The clock still works without storage. */ }
+      } catch { /* The control still works without storage. */ }
     }
-    function change(value) {
-      offset = value;
+    function change(next) {
+      activeSlider = zone;
+      value = next;
       if (!frame) frame = requestAnimationFrame(() => {
         frame = 0;
         readout();
         redraw();
       });
       clearTimeout(timer);
-      zone.classList.add('show-time');
-      if (!drag) timer = setTimeout(() => zone.classList.remove('show-time'), 950);
+      zone.classList.add('show-value');
+      if (!drag) timer = setTimeout(() => zone.classList.remove('show-value'), 950);
     }
 
-    zone.addEventListener('focus', readout);
+    zone.addEventListener('focus', () => { activeSlider = zone; readout(); });
     zone.addEventListener('click', event => event.stopPropagation());
     zone.addEventListener('pointerdown', event => {
       if (drag || !event.isPrimary || event.button !== 0) return;
       event.preventDefault();
       zone.setPointerCapture(event.pointerId);
-      drag = { id: event.pointerId, x: event.clientX, y: event.clientY, original: offset, width: zone.clientWidth };
+      drag = { id: event.pointerId, x: event.clientX, y: event.clientY, original: value, width: zone.clientWidth };
     });
     function move(event) {
       if (drag?.id !== event.pointerId) return;
       const dx = event.clientX - drag.x;
       if (!drag.active && (abs(dx) < 5 || abs(dx) <= abs(event.clientY - drag.y))) return;
       drag.active = true;
-      change(drag.original + round(1440 * dx / drag.width) * minute);
+      change(slide(drag.original, dx / drag.width));
     }
     zone.addEventListener('pointermove', move);
     zone.addEventListener('pointerup', event => {
@@ -172,7 +170,7 @@
       move(event);
       const { active } = drag;
       drag = null;
-      if (active) { change(offset); save(); }
+      if (active) { change(value); save(); }
     });
     function cancel() {
       if (!drag) return;
@@ -184,19 +182,63 @@
     zone.addEventListener('pointercancel', cancel);
     window.addEventListener('blur', cancel);
     zone.addEventListener('keydown', event => {
-      if (!['ArrowLeft', 'ArrowRight'].includes(event.key)) return;
+      const next = step(value, event.key, event.shiftKey);
+      if (next === undefined) return;
       event.preventDefault();
-      change(offset + (event.key === 'ArrowRight' ? 1 : -1) * (event.shiftKey ? 60 : 15) * minute);
+      change(next);
       save();
     });
     document.addEventListener('keydown', event => {
-      if (event.key === 'Escape' && (offset || drag)) {
+      if (event.key === 'Escape' && activeSlider === zone && (value !== initial || drag)) {
         drag = null;
-        change(0);
+        change(initial);
         save();
       }
     });
-    return zone;
+    return { zone, get value() { return value; } };
+  }
+
+  window.installSkyClock = function (redraw) {
+    const minute = 60000;
+    const format = new Intl.DateTimeFormat('en-GB', {
+      timeZone: 'America/Los_Angeles', hour: '2-digit', minute: '2-digit'
+    });
+    clock = edgeSlider(redraw, {
+      name: 'sky-clock', key: 'tahoe-time-offset', initial: 0, maximum: 1439,
+      label: 'Lake Tahoe time. Arrow keys adjust time. Escape returns to live time.',
+      describe(offset) {
+        const [h, m] = format.format(Date.now() + offset).split(':');
+        const text = (Number(h) % 12 || 12) + ':' + m + (h < 12 ? ' am' : ' pm') + ' PT';
+        return { now: h * 60 + Number(m), text, display: (offset ? '' : 'Live · ') + text };
+      },
+      slide: (start, fraction) => start + round(1440 * fraction) * minute,
+      step(value, key, shift) {
+        const delta = (shift ? 60 : 15) * minute;
+        if (key === 'ArrowLeft') return value - delta;
+        if (key === 'ArrowRight') return value + delta;
+      }
+    });
+    return clock.zone;
+  };
+
+  window.installSnowfall = function (redraw) {
+    const limit = value => max(0, min(100, round(value)));
+    return edgeSlider(redraw, {
+      name: 'snowfall', key: 'tahoe-snowfall', initial: 25, maximum: 100,
+      label: 'Snowfall. Arrow keys adjust intensity. Escape restores light snow.',
+      describe(now) {
+        const text = now ? now + '%' : 'Off';
+        return { now, text, display: 'Snow · ' + text };
+      },
+      slide: (start, fraction) => limit(start + 150 * fraction),
+      step(value, key, shift) {
+        const delta = shift ? 20 : 5;
+        if (key === 'ArrowLeft' || key === 'ArrowDown') return limit(value - delta);
+        if (key === 'ArrowRight' || key === 'ArrowUp') return limit(value + delta);
+        if (key === 'Home') return 0;
+        if (key === 'End') return 100;
+      }
+    });
   };
 
   window.createTahoeLight = function ({ w, shore, lakeHeight, pixels, skyMask, skyRows = 0, noise, smooth, colors,
@@ -229,7 +271,7 @@
     const [star, gold, goldLight, cool] = colors(0xf2f8ff, 0xffce83, 0xfff7d5, 0x6378b2);
 
     function update(background, now) {
-      now += offset;
+      now += clock?.value ?? 0;
       const tick = Math.floor(now / 10000);
       if (lastTick === tick) return;
       lastTick = tick;

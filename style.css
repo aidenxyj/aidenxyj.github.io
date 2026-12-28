@@ -148,9 +148,7 @@ body {
   cursor: pointer;
 }
 
-.sky-clock {
-  position: absolute;
-  inset: 0 0 auto;
+.edge-slider {
   z-index: 1;
   cursor: ew-resize;
   touch-action: pan-y pinch-zoom;
@@ -159,10 +157,23 @@ body {
   -webkit-touch-callout: none;
   -webkit-tap-highlight-color: transparent;
 }
-.sky-clock span {
+.sky-clock {
+  position: absolute;
+  inset: 0 0 auto;
+}
+.snowfall {
+  position: fixed;
+  inset: auto 0 0;
+  height: clamp(44px, 6svh, 60px);
+}
+/* A link can pass through the bottom strip on a short or scrolled page. */
+.heavenly .home a {
+  position: relative;
+  z-index: 2;
+}
+.edge-slider span {
   display: none;
   position: absolute;
-  top: 6px;
   left: 50%;
   transform: translateX(-50%);
   padding: 2px 11px 4px;
@@ -173,7 +184,9 @@ body {
   font: 14px/20px "Klee One", sans-serif;
   pointer-events: none;
 }
-.sky-clock:is(.show-time, :focus-visible) span { display: block; }
+.sky-clock span { top: 6px; }
+.snowfall span { bottom: max(6px, env(safe-area-inset-bottom)); }
+.edge-slider:is(.show-value, :focus-visible) span { display: block; }
 
 #landscape, #lake {
   position: absolute;
