@@ -174,7 +174,7 @@ body {
 }
 .sky-clock:is(.show-time, :focus-visible) span { display: block; }
 
-#landscape {
+#landscape, #lake {
   position: absolute;
   inset: 0;
   z-index: -1;
@@ -183,6 +183,8 @@ body {
   image-rendering: pixelated;
   pointer-events: none;
 }
+
+#lake { image-rendering: auto; }
 
 h1 {
   font-size: 18pt;

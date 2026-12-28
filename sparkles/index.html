@@ -7,48 +7,10 @@
   <link rel="preload" href="shelf-pixel.ttf" as="font" type="font/ttf" crossorigin>
   <link rel="stylesheet" href="../style.css">
   <link rel="stylesheet" href="shelf.css">
-  <script>
-    // Only a leap from Read carries a departure frame into this page.
-    try {
-      const saved = sessionStorage.getItem('read-frame');
-      if (saved) sessionStorage.removeItem('read-frame');
-      const packet = JSON.parse(saved);
-      if (packet && Math.abs(Date.now() - packet.created) <= 10000 &&
-          !matchMedia('(prefers-reduced-motion: reduce)').matches) {
-        // Put the last Tahoe frame over the room before its first paint,
-        // even if the animation module takes a while to arrive.
-        const still = new Image();
-        still.alt = '';
-        still.draggable = false;
-        still.decoding = 'sync';
-        still.style.cssText = 'position:fixed;inset:0;width:100%;height:100%;z-index:10;image-rendering:pixelated;touch-action:none';
-        still.addEventListener('click', event => event.stopPropagation());
-        still.src = packet.src;
-        document.documentElement.append(still);
-        const clear = () => still.remove();
-        window.addEventListener('pagehide', clear, { once: true });
-        // Capture this event before the import. The document can already be
-        // interactive while the deferred scripts are still building the room.
-        const roomReady = new Promise(resolve => {
-          document.addEventListener('DOMContentLoaded', () => {
-            document.querySelector('.back').href = '../?read=leap';
-            resolve();
-          }, { once: true });
-        });
-        Promise.all([import('../read-transition.js'), still.decode(), roomReady])
-          .then(([{ arrive }]) => {
-            if (still.isConnected) return arrive(packet, still);
-          })
-          .catch(() => { /* A failed transition still opens the room. */ })
-          .finally(() => {
-            clear();
-            window.removeEventListener('pagehide', clear);
-          });
-      }
-    } catch { /* Direct visits need no transition. */ }
-  </script>
+  <script src="../read-navigation.js" data-room></script>
   <script src="../cat.js" defer></script>
   <script src="../daylight.js" defer></script>
+  <script src="../lake.js" defer></script>
   <script src="room.js" defer></script>
   <script src="../heavenly.js" defer></script>
   <script src="bindings.js" defer></script>

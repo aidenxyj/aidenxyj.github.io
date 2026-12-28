@@ -592,6 +592,7 @@
     // The left headlands overlap in the haze. A few rows of firs are
     // just visible above the little snow shelves at the water's edge.
     const [firShade, firLight, farFir] = colors(0x34576f, 0x436983, 0x577f99);
+    const headlands = new Int16Array(w);
     function headland(span, level, height, dark, mid, light) {
       const width = round(w * span);
       const base = shore + lakeHeight * level;
@@ -603,6 +604,7 @@
         const contour = 1 - .67 * smooth((t - .07) / .56) - .33 * smooth((t - .58) / .42);
         const canopy = (.14 * clump + .18 * noise(x, seed) + .18 * (rolling(t * 7, seed) - .5));
         const crest = round(bank - rise * height * (contour + canopy * (1 - t ** 3)));
+        headlands[x] = bank - shore + 1 + round(.8 * (bank - crest));
         for (let y = crest; y <= bank; y++) {
           const d = (y - crest) / max(1, bank - crest);
           const grove = rolling(x / 9 - d, seed + 2) + .5 * noise(x, seed + 3);
@@ -712,9 +714,31 @@
       }
     }
 
-    // The shore is a narrow strip of snow. Beyond it are small clearings
-    // foreshortened by the view down the mountain.
-    hillside(waterline, shade);
+    // Small inlets in the exposed left bank. Keep the forest on its
+    // original contour and let the strip of snow widen at the points.
+    const exposed = x => 1 - smooth((x / w - .26) / .125);
+    const shoreline = Float64Array.from({ length: w }, (_, x) => {
+      const u = x / w;
+      const left = exposed(x);
+      const coast = waterline(x);
+      if (!left || !window.createLake) return coast;
+      const cove = (rolling(u * 26, 108) - .5) * min(5, rise * .029);
+      const rocks = 1.55 * (rolling(x / 6, 110) - .5) + .85 * (rolling(x / 2.4, 112) - .5);
+      return coast + left * (cove + rocks);
+    });
+    hillside(x => shoreline[x], shade);
+    // Breaks in the snow reveal patches of blue-gray rock at the water.
+    for (let x = 0; window.createLake && exposed(x) > 0; x++) {
+      const y = round(shoreline[x]);
+      const point = waterline(x) - shoreline[x];
+      const stone = rolling(x / 7, 114) + .29 * noise(x, 115);
+      const shelf = rolling(x / 4, 116) + .19 * noise(x, 117);
+      if (stone < .82) dot(x, y, stone < .34 ? haze : blue);
+      if (stone < .4 && shelf < .65) dot(x, y + 1, blue);
+      if (stone < .23 && shelf < .48) dot(x, y, slate);
+      if (shelf > .74 && point > -.35) dot(x, y + 1, drift);
+      if (point > 1 && shelf > .91) dot(x, y + 2, drift);
+    }
     const bank = x => waterline(x) + rise * (.026 + .018 * rolling(x / 20, 3));
     woods(bank, rise * .023, haze, blue, 3);
     for (let x = 0; x < w; x++) {
@@ -1106,8 +1130,8 @@
           lakeTrail.push([px, py]);
         }
       }
-      field.distant = (x, y) => y >= skyline[x] && y <= min(waterline(x), ridge(x));
-      field.nearby = (x, y) => y > min(waterline(x), ridge(x)) && y < h;
+      field.distant = (x, y) => y >= skyline[x] && y <= min(shoreline[x], ridge(x));
+      field.nearby = (x, y) => y > min(shoreline[x], ridge(x)) && y < h;
       const trunks = new Map(trees.map(tree => [tree.id, tree.x]));
       // Measure the actual lettering, including changes in line breaks and font metrics.
       const range = document.createRange();
@@ -1176,7 +1200,9 @@
 
     // Only animate sparkles whose whole stroke lies on the visible water.
     const water = new Set([deep, cobalt, lake, turquoise, shallows]);
-    const glints = ripples.filter(({ x, y, len }) => {
+    const drawLake = light && window.createLake?.({ canvas, w, shore, lakeHeight, skyRows, skyMask,
+      pixels, water, shoreline, exposed, headlands, deep, cobalt, turquoise, shallows, light, noise, smooth });
+    const glints = drawLake ? [] : ripples.filter(({ x, y, len }) => {
       const start = y * w + x;
       return x + len <= w && pixels.subarray(start, start + len).every(c => water.has(c));
     });
@@ -1187,7 +1213,7 @@
     const compression = .79;
     const reflectionHeight = relief * compression;
     const shimmer = [];
-    for (let i = 0; i < reflectionHeight + 3; i++) {
+    for (let i = 0; !drawLake && i < reflectionHeight + 3; i++) {
       const y = shore + i;
       const t = i / reflectionHeight;
       const swell = (noise(y, 93) - .5) * 1.4;
@@ -1270,6 +1296,7 @@
       }
       if (!still.matches) snowfall(seconds);
       if (cat) drawCat(seconds);
+      if (drawLake) drawLake(background, pixels, still.matches ? 0 : seconds, change);
       ctx.putImageData(frame, 0, 0);
     }
 

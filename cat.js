@@ -447,7 +447,7 @@ window.createSnowCat = function createSnowCat({
   let lookUntil = -Infinity, lookSide = 0;
   const prints = [];
   const powder = [];
-  let still = false, onShelf = false, tap = 0;
+  let still = false, onShelf = false, tap = 0, reachUp = 0;
   const walkingOnSnow = () => standing >= .72 && !running && !jump && !skis && !onShelf && lakeProgress === null;
   // Side is anatomical. It stays with the paw even if the cat turns around.
   const paws = [-1, 1].map(side => ({
@@ -1285,6 +1285,17 @@ window.createSnowCat = function createSnowCat({
     const knee = project(joint + reach * .26 + (front ? -.7 : 1.18), side, 3.6 + lift * .47 - .5 * compression);
     const ankle = project(joint + reach * .76 - (front ? .26 : 1.28), paw.side, 1.48 + lift * .84);
     const foot = project(joint + reach, paw.side, lift);
+    if (reachUp && front) {
+      // Turn the elbow first, then uncurl the wrist past the muzzle.
+      // The far paw stays folded under the chin.
+      const extend = (point, x, y, amount) => {
+        point[0] = mix(point[0], x, amount);
+        point[1] = mix(point[1], y, amount);
+      };
+      extend(knee, near ? -8 : -6, -5, smooth(reachUp * 1.4));
+      extend(ankle, near ? -12 : -8, near ? -8 : -3, reachUp);
+      extend(foot, near ? -13 : -9, near ? -11 : -3, reachUp ** 1.25);
+    }
     if (paw.contact && !swing && !push) {
       const [px, py] = paw.contact;
       const u = (px - x) * facing / scale, v = (py - y) / scale;
@@ -1936,6 +1947,7 @@ window.createSnowCat = function createSnowCat({
     flight = state.flight;
     jump = state.airborne;
     tap = state.tap || 0;
+    reachUp = state.reachUp || 0;
     compression = state.landing ? 1 : 0;
     pose(seconds);
   }

@@ -52,7 +52,7 @@ body {
   filter: brightness(var(--cat-light, 1));
 }
 .shelf { cursor: pointer; }
-#landscape {
+#landscape, #lake {
   inset: var(--head) auto auto 50%;
   transform: translateX(-50%);
   width: var(--width);
@@ -77,7 +77,6 @@ body {
   color: #482b24;
   filter: drop-shadow(0 2px #ffe5ac);
 }
-.back:hover svg { transform: translateX(-2px); }
 .back:focus-visible { outline: 2px solid #482b24; }
 .low-light .back svg { color: #ffdda0; filter: drop-shadow(0 2px #251d32); }
 .low-light .back:focus-visible { outline-color: #ffdda0; }
@@ -294,7 +293,7 @@ body {
 @media (max-width: 655px) {
   body { --width: min(436px, 100vw - 48px); --view: clamp(356px, 47svh, 425px); }
   /* Frame both passes where the sun meets the ridge on narrow screens. */
-  #landscape {
+  #landscape, #lake {
     width: calc(var(--width) * 1.46);
     transform: translateX(-53%);
   }

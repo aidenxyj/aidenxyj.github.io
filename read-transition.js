@@ -1,4 +1,4 @@
-// Carry the exact last landscape frame across a normal navigation.
+// Carry the last frame of either scene across a normal navigation.
 const key = 'read-frame';
 const ease = t => t * t * (3 - 2 * t);
 const clamp = t => Math.max(0, Math.min(1, t));
@@ -95,70 +95,110 @@ function snapshot(ctx, labels, actor) {
   ctx.save();
   ctx.scale(ctx.canvas.width / innerWidth, ctx.canvas.height / innerHeight);
   paint(ctx, document.querySelector('#landscape'));
-  if (!actor) paint(ctx, document.querySelector('#room'));
+  const water = document.querySelector('#lake');
+  if (water) paint(ctx, water);
+  const room = document.querySelector('#room');
+  if (room) paint(ctx, room);
   if (labels) ctx.drawImage(labels, 0, 0);
+  for (const el of document.querySelectorAll('.wallart canvas')) paint(ctx, el);
   if (actor) paint(ctx, actor);
-  else for (const el of document.querySelectorAll('.wallart canvas, #sill-cat canvas')) paint(ctx, el);
+  else if (room) paint(ctx, document.querySelector('#sill-cat canvas'));
   ctx.restore();
 }
 
-export async function depart(link, signal) {
+function windowBounds() {
+  const view = document.querySelector('#landscape').getBoundingClientRect();
+  return { left: view.left / innerWidth, right: view.right / innerWidth,
+    top: view.top / innerHeight, bottom: view.bottom / innerHeight };
+}
+
+export async function depart(link, signal, outbound) {
+  const reverse = !!outbound;
   const landscape = document.querySelector('#landscape');
-  const cat = window.setReading?.(true);
-  if (!cat) {
+  const sill = document.querySelector('#sill-cat canvas');
+  const cat = reverse ? null : window.setReading?.(true);
+  if (reverse ? !sill || !window.createSillCat : !cat) {
     window.setReading?.(false);
     return;
   }
   const rect = landscape.getBoundingClientRect();
-  const sx = landscape.width / rect.width, sy = landscape.height / rect.height;
-  const box = link.getBoundingClientRect();
-  const hit = { x: box.left + box.width / 2, y: box.top + box.height / 2 };
+  const sx = reverse ? .5 : landscape.width / rect.width;
+  const sy = reverse ? .5 : landscape.height / rect.height;
+  const box = (link.querySelector('svg') || link).getBoundingClientRect();
+  const hit = { x: reverse ? box.right - 4 : box.left + box.width / 2, y: box.top + box.height / 2 };
   const overlay = layer(Math.ceil(innerWidth * sx), Math.ceil(innerHeight * sy));
+  overlay.addEventListener('click', event => event.stopPropagation());
   document.body.append(overlay);
   signal.addEventListener('abort', () => {
     overlay.remove();
-    link.style.position = link.style.top = '';
-    window.setReading(false);
+    if (reverse) sill.style.visibility = '';
+    else {
+      link.style.position = link.style.top = '';
+      window.setReading(false);
+    }
   }, { once: true });
   const labels = lettering().catch(() => null);
-  link.style.position = 'relative';
   const ctx = overlay.getContext('2d');
   const sprite = layer(48, 44);
   const brush = sprite.getContext('2d');
   const frame = brush.createImageData(48, 44);
   const pixels = new Uint32Array(frame.data.buffer);
   let pitch = 0;
-  const actor = cat.jumpToLink((u, v, color) => {
+  const paintPixel = (u, v, color) => {
     pixels[(32 + v + Math.round(u * pitch)) * 48 + 24 + u] = color;
-  });
-  const ax = actor.x + rect.left * sx, ay = actor.y + rect.top * sy;
-  const direction = hit.x * sx < ax ? -1 : 1;
-  const bx = hit.x * sx - direction * 8, by = hit.y * sy - 4;
+  };
+  let actor, ax, ay;
+  if (reverse) {
+    // The room draws at four CSS pixels per sprite pixel. Start at the
+    // live paw position, even after a jump to a different shelf.
+    const box = sill.getBoundingClientRect();
+    const scale = box.width * sx / sill.width;
+    actor = { scale, draw: window.createSillCat(paintPixel).drawShelf };
+    ax = (box.left + box.width / 2) * sx;
+    ay = box.top * sy + 23 * scale;
+    ctx.filter = getComputedStyle(sill).filter;
+    sill.style.visibility = 'hidden';
+  } else {
+    link.style.position = 'relative';
+    actor = cat.jumpToLink(paintPixel);
+    ax = actor.x + rect.left * sx;
+    ay = actor.y + rect.top * sy;
+  }
+  const direction = reverse || hit.x * sx < ax ? -1 : 1;
+  // On the return flight the extended paw is 13 sprite pixels forward
+  // and 16 up, including body pitch. Meet the arrow at the apex.
+  const bx = hit.x * sx + (reverse ? 12.5 * actor.scale : -direction * 8);
+  const by = hit.y * sy + (reverse ? 15.5 * actor.scale : -4);
   const distance = Math.hypot(ax - bx, ay - by);
-  const rise = Math.max(0, Math.min(ay - 19, by - 19, 21 + distance * .23));
+  const rise = reverse ? (ay - by) / 4
+    : Math.max(0, Math.min(ay - 19, by - 19, 21 + distance * .23));
   const flight = Math.min(720, 415 + .94 * distance);
-  const gather = 145, land = gather + flight, tap = land + 128, end = tap + 165;
+  const gather = 145, land = gather + flight, tap = reverse ? land : land + 128, end = tap + 165;
   ctx.imageSmoothingEnabled = false;
   await play(end, (t, seconds) => {
     const ms = t * end;
     const f = clamp((ms - gather) / flight);
     const arc = 4 * f * (1 - f);
-    const x = ax + (bx - ax) * f;
-    const y = ay + (by - ay) * f - rise * arc;
-    const press = ease(clamp((ms - land - 35) / 93)) * (1 - ease(clamp((ms - tap - 76) / 89)));
-    const size = actor.scale + (1 - actor.scale) * ease(f);
-    pitch = (f - .5) * .88 * arc * direction + direction * press * .08;
+    const travel = reverse ? (f < .8 ? f / .9 : 1 - (1 - f) ** 2 / .36) : f;
+    const x = ax + (bx - ax) * travel;
+    const pulse = (ms - tap) / (end - tap);
+    const y = ay + (by - ay) * f - rise * arc + (reverse ? 4 * clamp(pulse) ** 2 : 0);
+    const press = reverse ? ease(clamp((f - .65) / .35)) * (1 - .24 * ease(clamp(pulse)))
+      : ease(clamp((ms - land - 35) / 93)) * (1 - ease(clamp((ms - tap - 76) / 89)));
+    const size = reverse ? actor.scale : actor.scale + (1 - actor.scale) * ease(f);
+    pitch = reverse ? .38 * ease(clamp(f * 3)) + .09 * arc
+      : (f - .5) * .88 * arc * direction + direction * press * .08;
     pixels.fill(0);
     actor.draw(seconds, {
       stand: ease(clamp(ms / gather)), view: 0, direction, stride: .85 + .35 * f,
-      trot: arc, flight: f, airborne: f > 0 && f < 1, tap: press,
-      landing: (ms > gather * .7 && !f) || (ms >= land && ms < land + 80)
+      trot: reverse ? Math.max(arc, .75 * press) : arc, flight: f, airborne: f > 0 && (reverse || f < 1),
+      tap: reverse ? 0 : press, reachUp: reverse ? press : 0,
+      landing: (ms > gather * .7 && !f) || (!reverse && ms >= land && ms < land + 80)
     });
     brush.putImageData(frame, 0, 0);
     ctx.clearRect(0, 0, overlay.width, overlay.height);
     ctx.drawImage(sprite, Math.round(x - 24 * size), Math.round(y - 32 * size), Math.round(48 * size), Math.round(44 * size));
-    if (ms >= land) link.style.top = Math.round(press * 2) + 'px';
-    const pulse = (ms - tap) / (end - tap);
+    if (!reverse && ms >= land) link.style.top = Math.round(press * 2) + 'px';
     if (pulse > 0) {
       ctx.fillStyle = '#f3ac52';
       for (let i = 0; i < 8; i++) {
@@ -174,9 +214,9 @@ export async function depart(link, signal) {
   const frameCanvas = layer(overlay.width * 2, overlay.height * 2);
   snapshot(frameCanvas.getContext('2d'), text, overlay);
   try {
-    sessionStorage.setItem(key, JSON.stringify({
-      created: Date.now(), x: hit.x / innerWidth, y: hit.y / innerHeight, src: frameCanvas.toDataURL()
-    }));
+    const origin = reverse ? { x: outbound.x, y: outbound.y, view: windowBounds() }
+      : { x: hit.x / innerWidth, y: hit.y / innerHeight };
+    sessionStorage.setItem(key, JSON.stringify({ ...origin, reverse, created: Date.now(), src: frameCanvas.toDataURL() }));
   } catch { /* Ordinary navigation is still available without storage. */ }
 }
 
@@ -198,7 +238,8 @@ export async function arrive(packet, img) {
     await Promise.race([document.fonts.ready, new Promise(resolve => setTimeout(resolve, 1800))]);
     const text = await labels;
     await nextFrame();
-    if (!document.querySelector('.bookcase.painted') || run.signal.aborted) return;
+    if (run.signal.aborted) return;
+    if (packet.reverse ? !window.setReading?.(false) : !document.querySelector('.bookcase.painted')) return;
     const target = layer(cover.width, cover.height).getContext('2d', { willReadFrequently: true });
     snapshot(target, text);
     const before = ctx.getImageData(0, 0, cover.width, cover.height);
@@ -213,12 +254,11 @@ export async function arrive(packet, img) {
 // Give every outdoor pixel exactly one room pixel. Fill the window in
 // landscape order, distributing narrow columns over neighboring source
 // columns. The snow below the vista supplies the walls, frames and books.
-function destinations(w, h) {
-  const view = document.querySelector('#landscape').getBoundingClientRect();
-  const left = Math.round(w * clamp(view.left / innerWidth));
-  const right = Math.round(w * clamp(view.right / innerWidth));
-  const top = Math.round(h * clamp(view.top / innerHeight));
-  const bottom = Math.round(h * clamp(view.bottom / innerHeight));
+function destinations(w, h, view = windowBounds()) {
+  const left = Math.round(w * clamp(view.left));
+  const right = Math.round(w * clamp(view.right));
+  const top = Math.round(h * clamp(view.top));
+  const bottom = Math.round(h * clamp(view.bottom));
   const width = right - left, height = bottom - top;
   const order = new Int32Array(w * h).fill(-1);
   const row = new Uint32Array(w);
@@ -247,11 +287,14 @@ function mix(a, b, t) {
 
 async function scatter(ctx, before, after, hit, signal) {
   const stride = before.width, w = stride / 2, h = before.height / 2;
-  const src = new Uint32Array(before.data.buffer), dst = new Uint32Array(after.data.buffer);
+  // Keep the same outdoor-to-room pairing and gusts in both directions.
+  // Rewind the clock on return, sampling the current scenes at both ends.
+  const src = new Uint32Array((hit.reverse ? after : before).data.buffer);
+  const dst = new Uint32Array((hit.reverse ? before : after).data.buffer);
   const frame = ctx.createImageData(before.width, before.height);
   const pixels = new Uint32Array(frame.data.buffer);
   const n = w * h;
-  const order = destinations(w, h);
+  const order = destinations(w, h, hit.view);
   const vx = new Float32Array(n), vy = new Float32Array(n);
   const delay = new Float32Array(n), rate = new Float32Array(n);
   const diagonal = Math.hypot(w, h);
@@ -273,7 +316,8 @@ async function scatter(ctx, before, after, hit, signal) {
   // Each point carries the four CSS samples of ONE original art pixel.
   const sky = src[0];
   const gap = mix(sky, src[src.length - 1], 150);
-  await play(1660, time => {
+  await play(1660, progress => {
+    const time = hit.reverse ? 1 - progress : progress;
     pixels.fill(gap);
     for (let i = 0; i < n; i++) {
       const j = order[i];

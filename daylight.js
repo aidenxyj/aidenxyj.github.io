@@ -347,7 +347,7 @@
           }
         }
       }
-      return { morning, warm, dark, daylight, sunlight: smooth((angle + 2.3) / 4) };
+      return { morning, sunX, warm, dark, daylight, sunlight: smooth((angle + 2.3) / 4) };
     }
 
     function setText(snow) {
