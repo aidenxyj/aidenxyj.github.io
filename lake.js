@@ -1,8 +1,6 @@
 // The water gets its own fine sampling grid. The shoreline still belongs
 // to the landscape, including every notch between the firs.
 (() => {
-  if (new URLSearchParams(location.search).get('lake') === 'pixel') return;
-
   // A tile of wave slopes. Summing plane waves with different directions
   // gives the short, broken crests of a breeze on open water.
   const slopes = new Float32Array(256 * 256);

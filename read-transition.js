@@ -112,8 +112,7 @@ function windowBounds() {
     top: view.top / innerHeight, bottom: view.bottom / innerHeight };
 }
 
-export async function depart(link, signal, outbound) {
-  const reverse = !!outbound;
+export async function depart(link, signal, reverse) {
   const landscape = document.querySelector('#landscape');
   const sill = document.querySelector('#sill-cat canvas');
   const cat = reverse ? null : window.setReading?.(true);
@@ -214,7 +213,7 @@ export async function depart(link, signal, outbound) {
   const frameCanvas = layer(overlay.width * 2, overlay.height * 2);
   snapshot(frameCanvas.getContext('2d'), text, overlay);
   try {
-    const origin = reverse ? { x: outbound.x, y: outbound.y, view: windowBounds() }
+    const origin = reverse ? { view: windowBounds() }
       : { x: hit.x / innerWidth, y: hit.y / innerHeight };
     sessionStorage.setItem(key, JSON.stringify({ ...origin, reverse, created: Date.now(), src: frameCanvas.toDataURL() }));
   } catch { /* Ordinary navigation is still available without storage. */ }
@@ -239,7 +238,14 @@ export async function arrive(packet, img) {
     const text = await labels;
     await nextFrame();
     if (run.signal.aborted) return;
-    if (packet.reverse ? !window.setReading?.(false) : !document.querySelector('.bookcase.painted')) return;
+    if (packet.reverse) {
+      if (!window.setReading?.(false)) return;
+      // Measure Read on the returning page so the same paths also work
+      // after opening the bookshelf directly or rotating the screen.
+      const read = document.querySelector('.home a[href="sparkles/"]').getBoundingClientRect();
+      packet.x = (read.left + read.width / 2) / innerWidth;
+      packet.y = (read.top + read.height / 2) / innerHeight;
+    } else if (!document.querySelector('.bookcase.painted')) return;
     const target = layer(cover.width, cover.height).getContext('2d', { willReadFrequently: true });
     snapshot(target, text);
     const before = ctx.getImageData(0, 0, cover.width, cover.height);

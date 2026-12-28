@@ -1358,13 +1358,11 @@
     return;
   }
 
-  if (new URLSearchParams(location.search).get('read') === 'leap') {
-    window.setReading = active => {
-      reading = active;
-      animate();
-      return scene?.cat;
-    };
-  }
+  window.setReading = active => {
+    reading = active;
+    animate();
+    return scene?.cat;
+  };
 
   // Listen through the transparent page, preserving links, scrolling and selection.
   function targetAt(event) {

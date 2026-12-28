@@ -1,10 +1,8 @@
-// Install the last frame before either scene can paint. Ordinary visits
-// keep native links and don't load the animation module.
+// Install the last frame before either scene can paint. The two pages
+// keep their ordinary links, including for new tabs and reduced motion.
 (() => {
   const room = document.currentScript.hasAttribute('data-room');
-  const params = new URLSearchParams(location.search);
-  const lake = params.get('lake');
-  const selector = room ? '.back' : '.home a[href^="sparkles/"]';
+  const selector = room ? '.back' : '.home a[href="sparkles/"]';
   const motion = matchMedia('(prefers-reduced-motion: reduce)');
   let packet = null;
   try {
@@ -15,17 +13,7 @@
       if (frame.reverse === !room && Math.abs(Date.now() - frame.created) < 10000) packet = frame;
     }
   } catch { /* Navigation works without storage. */ }
-  const ready = new Promise(resolve => {
-    document.addEventListener('DOMContentLoaded', () => {
-      const query = new URLSearchParams();
-      if (room && packet) query.set('read', 'leap');
-      if (lake === 'pixel' || lake === 'real') query.set('lake', lake);
-      if (query.size) document.querySelector(selector).href = (room ? '../?' : 'sparkles/?') + query;
-      resolve();
-    }, { once: true });
-  });
-  if (room ? !packet : params.get('read') !== 'leap') return;
-
+  const ready = new Promise(resolve => document.addEventListener('DOMContentLoaded', resolve, { once: true }));
   const effect = import('./read-transition.js').catch(() => null);
   let arriving = false, run;
   window.addEventListener('pagehide', () => {
@@ -69,7 +57,7 @@
     try {
       const [animation] = await Promise.all([effect, ready]);
       await document.fonts.ready;
-      if (!signal.aborted) await animation?.depart(link, signal, room ? packet : null);
+      if (!signal.aborted) await animation?.depart(link, signal, room);
     } finally {
       if (!signal.aborted) location.assign(link.href);
     }
