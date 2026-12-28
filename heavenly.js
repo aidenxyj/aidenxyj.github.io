@@ -37,6 +37,7 @@
       0x7294af, 0x4c728d, 0x385e73, 0x284e60, 0x1b3549);
   const [deep, cobalt, lake, turquoise, shallows] = colors(0x255683, 0x316b99, 0x4085ac, 0x599db6, 0x83bdd0);
   const [ginger, gingerDark, gingerLight, cream] = colors(0xe88a39, 0xae4e29, 0xffc06a, 0xffdda5);
+  const [skiRed, skiLight] = colors(0xc45646, 0xfa9670);
 
   // Plan for the cat's whole body. A trunk blocks the route, while a
   // low bough is passable if no open trail leads to the destination.
@@ -124,6 +125,7 @@
     }
 
     function route(x, y, tx, ty) {
+      if (!safe(x, y) || !safe(tx, ty)) return [];
       // Go around low branches when the detour is modest. Farther
       // uphill, pass behind the tree instead of circling the whole stand.
       if (safe(x, y, 2) && safe(tx, ty, 2)) {
@@ -158,6 +160,120 @@
         }
       }
       return path.reverse();
+    }
+
+    // The floor widens toward the viewer but stays level all the way
+    // to the lake. Only the two banks gain height.
+    const halfRun = y => w * (.08 + .105 * y / h);
+    const bankEdge = (side, y) => w / 2 + side * halfRun(y);
+    const bankSide = (x, y) => x < bankEdge(-1, y) ? -1 : x > bankEdge(1, y) ? 1 : 0;
+    function elevation(x, y) {
+      const side = bankSide(x, y);
+      if (!side) return 0;
+      const bank = side * (x - bankEdge(side, y)) / (w / 2 - halfRun(y));
+      return min(.21 * w, .36 * h) * (.65 + .55 * y / h) * bank ** 1.55;
+    }
+    function skiMode(ax, ay, bx, by) {
+      const a = elevation(ax, ay), b = elevation(bx, by);
+      if (!a && !b) return 'flat';
+      if (!a) return 'up';
+      if (!b) return 'down';
+      const rise = b - a;
+      const level = max(3, Math.hypot(bx - ax, by - ay) * .095);
+      return Math.abs(rise) <= level ? 'flat' : rise > 0 ? 'up' : 'down';
+    }
+
+    // Split the trip at each bank it crosses. The signed distance from
+    // either straight edge varies linearly even on diagonal trips.
+    function skiStops(ax, ay, bx, by) {
+      const start = bankSide(ax, ay), end = bankSide(bx, by);
+      if (start === end) return [];
+      const stops = [];
+      for (const side of [start, end]) {
+        if (!side) continue;
+        const a = ax - bankEdge(side, ay);
+        const b = bx - bankEdge(side, by);
+        const y = round(mix(ay, by, a / (a - b)));
+        // Round inward so both ends of the traverse lie on level snow.
+        // Stay on the floor if the exact crossing is blocked by a fir.
+        for (let row = y; row < h - 2; row++) {
+          const edge = bankEdge(side, row);
+          let x = side < 0 ? ceil(edge) : floor(edge);
+          if (row < foreground[x]) continue;
+          while (side * (x - w / 2) > 0 && !safe(x, row, 2)) x -= side;
+          if (!safe(x, row)) continue;
+          if ((x !== ax || row !== ay) && (x !== bx || row !== by)) stops.push([x, row]);
+          break;
+        }
+      }
+      return stops;
+    }
+
+    // Carve in the snow plane, then foreshorten the result just like the
+    // cat's stride. Try the other edge or tighten the turns around firs.
+    function carve(ax, ay, bx, by, clearance) {
+      const vx = bx - ax, vy = (by - ay) * 1.6;
+      const length = Math.hypot(vx, vy);
+      if (!length) return [];
+      const cycles = max(1, round(length / 235));
+      const width = min(40, .17 * length / cycles) * smooth(length / 58);
+      const count = ceil(length * 2.5);
+      const path = [];
+      function attempt(scale, inset = false, start = 0, end = 1) {
+        path.length = 0;
+        for (let i = 1; i < count; i++) {
+          const t = i / count;
+          const u = clamp((t - start) / (end - start), 0, 1);
+          const wave = sin(u * 2 * Math.PI * cycles);
+          // Ease out of the last turn parallel to the straight glide.
+          const exit = min(1, (1 - u) * cycles * 4);
+          const turn = inset ? 1.2 * wave * wave + .2 * sin(Math.PI * u) ** 2
+            : wave * exit * (2 - exit);
+          const bend = width * (end - start) * scale * turn;
+          const x = mix(ax, bx, t) - vy / length * bend;
+          const y = mix(ay, by, t) + vx / length * bend / 1.6;
+          if (!safe(round(x), round(y), clearance)) return null;
+          path.push([x, y]);
+        }
+        path.push([bx, by]);
+        return path;
+      }
+
+      if (width < 1) return attempt(0);
+      // When a centred S would cross the crest or the bottom edge,
+      // swing both arcs into the open snow before shrinking them.
+      const margin = min(ay - foreground[round(ax)], by - foreground[round(bx)], h - 3 - max(ay, by));
+      for (const scale of [1, .67, .34]) {
+        const centered = attempt(scale) || attempt(-scale);
+        if (centered) return centered;
+        if (margin < width) {
+          const inset = attempt(scale, true) || attempt(-scale, true);
+          if (inset) return inset;
+        }
+      }
+      // A trunk at either end can require a short straight approach.
+      if (clearance === 2) return null;
+      for (const scale of [1, -1, .55, -.55]) {
+        const partial = attempt(scale, true, .2) || attempt(scale, true, 0, .8);
+        if (partial) return partial;
+      }
+      return attempt(0);
+    }
+
+    function skiRoute(ax, ay, bx, by, corners = route(round(ax), round(ay), bx, by)) {
+      const open = carve(ax, ay, bx, by, 2);
+      if (open) return open;
+      // Reuse the safe gaps between trunks. Even a run that starts under
+      // low branches can open into wide turns farther down the slope.
+      const path = [];
+      for (const [x, y] of corners) {
+        const leg = carve(ax, ay, x, y, 2) || carve(ax, ay, x, y, 1);
+        if (!leg) return null;
+        path.push(...leg);
+        ax = x;
+        ay = y;
+      }
+      return path;
     }
     // Overlapping trees share space, but each visible needle still has
     // a single owner. Edge trees use the first reachable fork in frame.
@@ -239,12 +355,14 @@
       const seatY = clamp(py, tip + 10, approach[1] - 7);
       return { id, x, y, tip, side, approach, seatX, seatY, forkY: seatY, click: [px, py] };
     }
-    return { safe, snow, nearest, route, perches, treeAt, perchAt };
+    return { safe, snow, nearest, route, perches, treeAt, perchAt, skiMode, skiRoute, skiStops };
   }
 
   function landscape(restore) {
     const rect = canvas.getBoundingClientRect();
-    if (!rect.width || !rect.height) return;
+    // During a resize the page can briefly collapse to a single pixel.
+    // Keep the last usable scene so the cat and its equipment stay put.
+    if (rect.width < 64 || !rect.height) return scene;
     const title = document.querySelector('.home h1').getBoundingClientRect();
     const links = document.querySelector('.home nav').getBoundingClientRect();
     // Two CSS pixels per art pixel, with a cap on work for very large displays.
@@ -353,25 +471,25 @@
       254,9, 264,11, 276,7, 302,19, 351,14, 384,9, 399,17, 413,14, 433,21,
       458,11, 468,15, 468,50, -5,50);
     rock(white, -5,15, 12,11, 19,12, 28,15, 33,15, 46,19, 58,15, 64,16,
-      74,11, 78,12, 90,5, 96,6, 101,4, 113,10, 120,9, 133,17, 141,15,
+      74,11, 78,12, 85,8, 90,5, 94,7, 98,5, 101,4, 104,6, 108,6, 113,10, 119,8, 123,10, 133,17, 141,15,
       148,18, 162,18, 173,13, 182,13, 189,9, 198,10, 210,17, 217,16, 230,21,
       242,18, 249,18, 257,13, 266,14, 274,9, 277,10, 286,5, 292,6, 300,1,
       307,3, 312,7, 317,6, 323,10, 329,10, 342,17, 352,18, 366,13, 372,14,
       380,10, 389,12, 404,19, 421,21, 439,15, 449,17, 467,10, 467,51, -5,51);
     rock(blue, -5,17, 12,11, 6,17, 24,14, 19,18, 35,16, 51,22, 39,33, -5,41);
     rock(shade, 13,32, 30,22, 45,22, 64,16, 56,22, 76,14, 47,37, 13,44);
-    rock(haze, 101,4, 113,10, 120,9, 131,16, 128,18, 141,15, 148,18, 163,19,
+    rock(haze, 101,4, 104,6, 108,6, 113,10, 120,9, 131,16, 128,18, 141,15, 148,18, 163,19,
       136,34, 141,29, 124,27, 111,18, 118,28, 105,19, 98,10);
     rock(shade, 101,4, 90,14, 92,10, 77,24, 79,19, 60,33, 78,29, 68,40, 98,27,
       91,29, 99,20, 94,22, 97,12, 111,22);
     rock(white, 119,9, 124,15, 122,14, 134,25, 121,19, 123,22, 115,15);
-    rock(slate, 101,5, 111,11, 108,12, 116,20, 108,15, 110,18, 102,12);
+    rock(slate, 102,6, 108,7, 107,9, 113,12, 108,11, 111,17, 106,14, 107,16, 102,11);
     rock(blue, 188,10, 198,10, 210,17, 216,16, 231,22, 241,19, 237,31, 208,37,
       211,28, 201,20, 201,24, 192,16, 185,19);
     rock(shade, 181,13, 171,23, 173,18, 144,34, 128,36, 163,23, 153,30);
     rock(shade, 298,3, 286,16, 287,12, 262,27, 274,15, 247,31, 253,23, 220,37,
       254,38, 272,32, 265,40, 292,23, 285,25, 296,12, 304,18);
-    rock(haze, 300,1, 307,3, 312,7, 317,6, 323,10, 329,10, 342,17, 355,20,
+    rock(haze, 300,1, 304,3, 306,2, 310,5, 312,7, 317,6, 323,10, 329,10, 342,17, 355,20,
       364,25, 353,24, 383,39, 352,38, 332,29, 339,36, 318,24, 320,29, 307,16);
     rock(white, 307,4, 316,11, 317,7, 326,16, 323,15, 338,25, 325,20, 328,24);
     rock(slate, 301,2, 310,9, 308,9, 323,22, 312,15, 315,19, 305,12);
@@ -380,18 +498,46 @@
     rock(shade, 380,11, 367,22, 370,18, 348,27, 358,19, 369,14);
     rock(shade, 434,19, 419,28, 441,22, 434,28, 466,17, 466,12, 447,19);
 
+    // Narrow spurs divide the sunlit bowls. Snow runs farther down
+    // gullies than the exposed ribs on the shaded side of each pass.
+    rock(drift, 42,22, 60,16, 55,21, 63,19, 43,32, 51,24, 31,32);
+    rock(blue, 90,6, 92,7, 96,14, 93,12, 94,17, 88,11);
+    rock(frost, 90,9, 85,17, 89,15, 80,26, 84,23, 76,30, 89,24, 88,21, 92,18);
+    rock(drift, 98,14, 91,26, 95,24, 81,38, 99,29, 97,34, 108,25, 104,26);
+    rock(white, 101,12, 104,18, 102,17, 107,24, 101,21, 96,27);
+    rock(shade, 103,15, 110,23, 108,22, 119,33, 110,28, 113,32, 102,22);
+    rock(blue, 119,20, 128,24, 126,21, 141,28, 130,27, 132,30);
+    rock(slate, 124,12, 129,15, 131,18, 137,17, 145,20, 139,20, 142,23, 133,19);
+    rock(drift, 187,15, 175,25, 178,20, 166,28, 157,35, 183,26, 178,31, 193,23);
+    rock(haze, 191,11, 200,14, 198,15, 210,21, 206,21, 220,30, 203,24);
+    rock(shade, 209,17, 218,23, 217,21, 228,26, 219,25, 222,29);
+    rock(blue, 275,12, 268,21, 272,18, 269,23, 277,16, 276,17, 281,13);
+    rock(drift, 298,7, 289,20, 280,24, 284,23, 268,37, 294,27, 291,33, 303,23, 300,21);
+    rock(shade, 299,9, 304,18, 303,15, 309,23, 306,22, 314,30, 305,26, 302,20, 295,24);
+    rock(frost, 290,18, 288,24, 291,22, 281,35, 277,34, 283,27, 280,29);
+    rock(blue, 317,15, 325,18, 327,21, 338,25, 334,25, 350,34, 332,29);
+    rock(slate, 321,10, 330,11, 338,15, 333,15, 335,19, 328,14, 326,16);
+    rock(shade, 325,14, 332,19, 331,17, 341,21, 344,27, 336,22, 338,25);
+    rock(drift, 377,17, 367,24, 358,26, 370,27, 368,30, 384,27);
+    rock(haze, 385,12, 396,16, 401,23, 398,21, 405,31, 395,25, 397,28);
+    rock(shade, 424,24, 411,29, 415,26, 398,33, 401,35, 417,34);
+
     // Broken edges along the snow line, then two layers of forest across the water.
     const peaks = pixels.slice(0, w * shore);
     for (let x = 0; x < w; x++) {
-      const bank = shore - relief * (.22 + .15 * sin(x / w * 17 + 1) + .1 * rolling(x / 17, 4));
+      const bank = shore - relief * (.213 + .14 * sin(x / w * 17 + 1) + .11 * rolling(x / 17, 4) + .048 * rolling(x / 47, 15));
       const woods = shore - relief * (.085 + .13 * rolling(x / 33, 22) + .032 * sin(x / 9));
       for (let y = floor(shore - relief); y < shore; y++) {
         const j = y * w + x;
         const n = noise(x, y);
-        const edge = rolling(x / 5 + y * .18, 5) * 1.85 + n * 1.12 - 1.45;
+        const edge = (rolling(x / 4 + y * .16, 5) - .5) * 2.05 + (n - .5) * 1.22
+          + (rolling(x / 12 - y * .1, 17) - .5) * 1.65;
         const row = clamp(round(y + edge * min(1, sy)), 0, shore - 1);
         pixels[j] = peaks[row * w + x];
-        if (y > bank + (n - .5) * 3) pixels[j] = haze;
+        if (y > bank + (n - .5) * 3) {
+          const spur = rolling(x / 12 + y * .23, 12) + .22 * n;
+          pixels[j] = spur < .29 && y < bank + relief * .13 ? blue : haze;
+        }
         if (y > woods - noise(x, 14) * 2) pixels[j] = slate;
         if (y >= shore - 2 && noise(x, y) < .34 && rolling(x / 26, y) > .5) pixels[j] = blue;
       }
@@ -432,68 +578,104 @@
       }
     }
 
-    // Overlapping forested spurs descend from the foothills on the left.
-    // Their bases sit level with the lake, with a short reflection below.
-    function headland(span, level, height, color) {
+    // The left headlands overlap in the haze. A few rows of firs are
+    // just visible above the little snow shelves at the water's edge.
+    const [firShade, firLight, farFir] = colors(0x34576f, 0x436983, 0x577f99);
+    function headland(span, level, height, dark, mid, light) {
       const width = round(w * span);
-      const bank = round(shore + lakeHeight * level);
+      const base = shore + lakeHeight * level;
+      const seed = round(base);
       for (let x = 0; x < width; x++) {
         const t = x / width;
-        const contour = 1 - smooth(t) + .12 * sin(t * 14) * (1 - t);
-        const canopy = (rolling(x / 6, bank) * 2 + noise(x, bank) * 1.8) * (1 - t);
-        const crest = round(bank - height * rise * contour - canopy);
-        for (let y = crest; y <= bank; y++) dot(x, y, color);
-        const reflection = min(bank - crest, lakeHeight * .1);
+        const clump = rolling(x / 6, seed);
+        const bank = round(base + lakeHeight * (.022 * rolling(t * 6, seed + 1) - .036 * t));
+        const contour = 1 - .67 * smooth((t - .07) / .56) - .33 * smooth((t - .58) / .42);
+        const canopy = (.14 * clump + .18 * noise(x, seed) + .18 * (rolling(t * 7, seed) - .5));
+        const crest = round(bank - rise * height * (contour + canopy * (1 - t ** 3)));
+        for (let y = crest; y <= bank; y++) {
+          const d = (y - crest) / max(1, bank - crest);
+          const grove = rolling(x / 9 - d, seed + 2) + .5 * noise(x, seed + 3);
+          const sun = grove + .25 * noise(x, y) - .55 * d;
+          dot(x, y, sun > 1.18 ? light : sun > .57 ? mid : dark);
+        }
+        // Break up the reflection with horizontal ripples and leave
+        // little slivers of snow on the sheltered points.
+        if (rolling(x / 8, seed + 4) + .15 * noise(x, bank) > .79) {
+          dot(x, bank, clump > .62 ? blue : haze);
+        }
+        const reflection = min(bank - crest, lakeHeight * .11);
         for (let i = 1; i < reflection; i++) {
-          if (rolling(x / 7, bank + i) > i / reflection) dot(x, bank + i, deep);
+          if (rolling(x / 7, bank + i) > i / reflection) dot(x, bank + i, i === 1 ? dark : deep);
         }
       }
     }
-    headland(.235, .055, .081, slate);
-    headland(.165, .17, .095, foothill);
+    headland(.235, .055, .073, firLight, slate, farFir);
+    headland(.165, .17, .082, firShade, foothill, slate);
 
-    function fir(x, ground, height, width, dark, light, branches) {
-      const tip = round(ground - height);
-      const trunk = height > 40 ? 2 : 1;
-      for (let y = tip; y <= ground; y++) stripe(x, y, trunk, dark);
-      if (height < 12) {
-        for (let i = 2; i < height - 1; i++) {
-          const r = i === 3 ? 0 : i >= 6 && height >= 9 ? 2 : 1;
-          stripe(x - r, tip + i, r * 2 + 1, dark);
-          if (r) dot(x - r, tip + i, i === 2 || i === 5 ? shade : light);
-        }
-        return;
+    function fir(x, ground, height, near, branches) {
+      const tip = ground - height;
+      const dark = near ? ink : pine;
+      const width = height * (.146 + .057 * noise(treeId, 4));
+      const taper = .69 + .31 * noise(treeId, 9);
+      const skirt = height * (.784 + .093 * noise(treeId, 16));
+      const layers = max(2, round(skirt / (3 + .024 * height)));
+      const step = skirt / layers;
+      const trunk = max(1, round(height * .025));
+      for (let i = 0; i < height; i++) {
+        const r = floor((trunk - 1) * i / height + .45);
+        stripe(x - floor(r / 2), tip + i, r + 1, dark);
+        if (r && i > skirt * .83) dot(x - floor(r / 2), tip + i, foothill);
       }
-      const layers = clamp(round(height / 5), 3, 15);
-      const step = height * .79 / layers;
+
+      // Work from the oldest boughs up. Each whorl has shorter shoots
+      // toward the viewer, breaking up the silhouette across the trunk.
       for (let i = layers; i > 0; i--) {
-        const spread = width * (.12 + .88 * i / layers);
-        const y = tip + round(step * (i - .46));
-        const cap = rand() < .85 || i === 1;
-        for (let side = -1; side <= 1; side += 2) {
-          const len = max(1, round(spread * (.72 + rand() * .52)));
-          const bend = .32 + rand() * .36;
-          const ridge = branches && [];
+        const t = i / layers;
+        const spread = width * (.025 + .975 * t ** taper);
+        const base = tip + (i - .43 + .46 * (noise(treeId, i + 20) - .5)) * step;
+        for (const side of [-1, 1, 0]) {
+          const key = treeId * 137 + i * 3 + side;
+          const front = !side;
+          if (front && (spread < 3 || noise(key, 12) < .24)) continue;
+          const dir = side || (noise(key, 1) < .55 ? -1 : 1);
+          const reach = front ? .18 + .32 * noise(key, 2) : .69 + .5 * noise(key, 2);
+          const len = max(1, round(spread * reach));
+          const y = base + step * (front ? .43 : .78 * (noise(key, 3) - .5));
+          const sag = front ? step * .78 : len * (.19 + .37 * noise(key, 4) + .26 * (1 - t));
+          const lift = front ? 0 : len * (.025 + .116 * noise(key, 6));
+          const sun = dir < 0;
+          const glow = near ? (sun ? foothill : pine) : (sun ? slate : foothill);
+          const snow = noise(key, 7) + (sun ? .33 : .02);
+          // The cat rests on the same ridges that carry the snow.
+          const ridge = branches && !front ? [] : null;
           for (let j = 0; j <= len; j++) {
-            const px = x + side * j;
-            const down = round(j * bend);
-            const thick = max(1, round((1 - j / len) * step * 1.64 + rand() * step * .57));
-            const top = y + down - round(thick * .55);
+            const a = j / len;
+            const px = x + dir * j;
+            const tuft = rolling(j / 2, key);
+            const spray = noise(j, key);
+            // Loaded limbs bow, with the last few needles turning up.
+            const end = a ** 4;
+            const center = y + sag * a - lift * end;
+            const mass = min(step, i * 1.7) * (.22 + .82 * tuft) * (1 - end * .7);
+            const top = max(tip + 1 + j, round(center - mass * .64 - noise(key, j + 50) * 1.35));
+            const low = min(ground - 1, max(top, round(center + mass * (.13 + .7 * spray))));
             if (ridge) ridge.push(top);
-            for (let k = 0; k <= thick; k++) {
-              dot(px, top + k, k < thick * .75 && side < 0 ? light : dark);
-            }
-            if (cap && j < len) {
-              const depth = ceil(thick * (side < 0 ? .43 : .26));
-              for (let k = 0; k < depth; k++) {
-                dot(px, top + k, side < 0 ? (k ? shade : frost) : (k ? blue : shade));
-              }
+            const cap = snow + 1.22 * tuft - .98 - .52 * (1 - a);
+            const cover = cap > 0 && j > 0 && len > 1 ? ceil(cap * mass * .74) : 0;
+            for (let k = top; k <= low; k++) {
+              const d = k - top;
+              let color = k > center + tuft * .75 || a < .15 ? dark : glow;
+              if (d < cover) {
+                const bright = d === 0 && cap > .54;
+                color = sun ? (bright ? frost : shade) : (bright ? blue : haze);
+              } else if (d === cover && tuft > .46) color = sun ? haze : foothill;
+              dot(px, k, color);
             }
           }
-          if (branches) branches.push({ dir: side, ridge });
+          if (ridge) branches.push({ dir, ridge });
         }
       }
-      dot(x, tip - 1, shade);
+      dot(x, tip, shade);
     }
 
     function hillside(edge, color) {
@@ -545,6 +727,22 @@
     };
     woods(ridge, rise * .036, foothill, slate, 7);
 
+    // Record the silhouette on the near side of the trail's last bend.
+    // The cat passes behind these crowns, in front of the opposite bank.
+    const trailCover = new Uint16Array(w).fill(h);
+    const bendY = top * .735;
+
+    // A few overlapping groups keep the headland from reading as a
+    // solid strip of blue, especially where it shows through the gap.
+    const [distantFir, sunlitFir] = colors(0x325469, 0x44687e);
+    for (let x = 0; x < w;) {
+      const group = rolling(x / 12, 93);
+      const height = max(2, round(rise * (.028 + .05 * group) * (.65 + .65 * noise(x, 94))));
+      const y = ridge(x) + height * (.55 + .9 * noise(x, 95));
+      crown(x, y, height, group > .47 ? distantFir : foothill, sunlitFir, null);
+      x += 1 + floor(height * (.21 + .31 * noise(x, 96)));
+    }
+
     // A shallower shoulder on the left opens up the view of the bay.
     const leftShoulder = x => 1 - smooth(x / (.29 * w));
     const snow = x => {
@@ -556,22 +754,38 @@
     };
     const crest = Uint16Array.from({ length: w }, (_, x) => round(snow(x)));
 
-    // Layer short crowns in uneven stands, with a lit edge on the left.
+    // At lake distance a fir is just a spire and a few uneven tiers.
+    // Keep a broken line of sun on the left, with deeper shade below.
     function crown(x, y, height, dark, light, cap) {
       const tip = round(y) - height;
-      const width = height * (.16 + .10 * noise(x, tip));
-      const tier = max(2, round(height * .23));
+      const width = height * (.177 + .108 * noise(x, tip));
+      const step = max(2, height * (.128 + .078 * noise(x, tip + 2)));
+      const lean = (noise(x, tip + 4) - .5) * height * .1;
+      const phase = noise(x, tip + 5);
       for (let j = 0; j <= height; j++) {
         const row = tip + j;
-        const reach = width * j / height;
-        const r = round(reach * (.64 + .43 * ((j + 1) % tier) / (tier - 1)));
-        const l = round(reach * (.61 + .52 * (j % tier) / (tier - 1)));
-        stripe(x - l, row, r + l + 1, dark);
-        const n = noise(x, row);
-        if (l && n < .79) dot(x - l, row, light);
-        if (cap && j && j < height * .85 && j % tier === 0 && n < .74) {
-          stripe(x - l, row, 1 + floor(l * .68), cap);
+        const t = j / height;
+        const axis = x + round((1 - t) * lean);
+        const reach = width * t ** .83 * (1 - .39 * smooth((t - .91) / .15));
+        const layer = j / step + phase;
+        const tier = layer % 1;
+        const branch = noise(x + tip, floor(layer));
+        const l = round(reach * (.24 + .62 * tier + .25 * branch + .25 * noise(x, row)));
+        const r = round(reach * (.22 + .69 * ((tier + .31) % 1) + .36 * noise(row, x)));
+        stripe(axis - l, row, l + r + 1, dark);
+        if (y >= bendY && x < w / 2) {
+          for (let i = max(0, axis - l); i <= min(w - 1, axis + r); i++) {
+            trailCover[i] = min(trailCover[i], row);
+          }
         }
+        if (l && tier > .18 && t < .95) {
+          const span = ceil(l * (.31 + .42 * branch));
+          stripe(axis - l, row, span, light);
+          if (cap && tier > .6 && branch > .29) {
+            stripe(axis - l + 1, row - 1, ceil(span * .7), cap);
+          }
+        }
+        if (r > 1 && tier > .38 && tier < .67 && branch > .48) stripe(axis + 1, row, r - 1, light);
       }
     }
 
@@ -580,24 +794,29 @@
       (.47 * rolling(x / 24, 2) + .68 * leftShoulder(x)));
     const gap = x => max(0, crest[x] - limit(x));
     // A break in the trees winds downhill and narrows toward the shore.
+    const trailCenter = t => .32 + .18 * smooth(t * 1.69) - .032 * sin(9.6 * t);
     function opening(x, y) {
       const t = (y / top - .583) / .34;
-      const center = .32 + .18 * smooth(t * 1.69) - .032 * sin(9.6 * t);
       const width = .028 + .063 * t + .014 * sin(16 * t + .8);
-      return (width - Math.abs(x / w - center)) * w;
+      return (width - Math.abs(x / w - trailCenter(t))) * w;
     }
     function stand(distance, fraction, seed, dark) {
+      const group = [];
       for (let x = 0; x < w;) {
         const d = rolling(x / 18, seed);
         const size = forestScale * fraction * (.43 + .87 * d) * (.66 + .64 * noise(x, seed));
         const t = distance + .38 * (rolling(x / 31, seed + 1) - .5) + .16 * noise(x, seed + 2);
         const y = min(crest[x] - 2, limit(x) + gap(x) * t);
-        const height = round(min(size, y - limit(x)));
-        if (height >= 3 && gap(x) > forestScale * .4 && (distance < .52 || opening(x, y) < (.14 + .32 * d) * size)) {
-          crown(x, y, height, dark, slate, noise(x, seed + 6) < .41 ? haze : null);
+        const height = round(min(size, y - limit(x) + forestScale * .24 * noise(x, seed + 3)));
+        if (height >= 3 && gap(x) > forestScale * .4 && (distance < .4 || opening(x, y) < (.04 + .24 * d) * size)) {
+          const sun = rolling(x / 8, seed + 4) > .64;
+          const light = sun || dark === foothill ? slate : foothill;
+          group.push([x, y, height, sun ? foothill : dark, light, noise(x, seed + 6) < .39 ? haze : null]);
         }
-        x += 1 + floor(size * .26);
+        x += 1 + floor(size * (.16 + .24 * noise(x, seed + 9)));
       }
+      group.sort((a, b) => a[1] - b[1]);
+      for (const tree of group) crown(...tree);
     }
     stand(.19, .45, 88, pine);
     stand(.33, .54, 19, foothill);
@@ -605,7 +824,8 @@
       for (let y = round(limit(x)) + 1; y < crest[x]; y++) {
         const distance = opening(x, y);
         const t = (y / top - .583) / .34;
-        const bank = 2 * (rolling(y / 4, 17) - .5) + noise(x, y) - .5;
+        const bank = 3 * (rolling(y / 4, 17) - .5) + noise(x, y) - .5
+          + forestScale * .62 * (rolling(x / 9, 215) - .36);
         if (distance + bank < 0) continue;
         const plane = t + .066 * sin(x / w * 42 + t * 7) + .09 * rolling(x / 13, y) + .04 * noise(x, y);
         const light = plane - .12 * (1 - smooth(distance / (w * .04)));
@@ -625,35 +845,41 @@
       const inset = min(gap(x) * .87, forestScale * (.10 + 1.4 * pocket(x) ** 1.7));
       for (let j = 0; j < inset; j++) {
         const y = crest[x] - j - 1;
-        if (opening(x, y) > 1) continue;
-        const t = j / inset + .22 * noise(x, y) + .32 * rolling(x / 5, y);
+        const forest = smooth((2 - opening(x, y)) / 6);
+        const edge = j / inset + .22 * noise(x, y) + .32 * rolling(x / 5, y);
+        const t = mix(.31 + .22 * smooth(j / (forestScale * .56)) + .12 * noise(x, y), edge, forest);
         dot(x, y, t < .45 ? frost : t < .67 ? drift : t < .91 ? shade : t < 1.12 ? haze : slate);
       }
     }
+    const frontStand = [];
     for (let x = 0; x < w;) {
       const d = .5 * rolling(x / 16, 249) + .5 * rolling(x / 7, 14);
-      const size = forestScale * (.26 + 1.06 * d) * (.62 + .78 * noise(x, 43));
-      const inset = forestScale * (.86 * pocket(x) + .22 * noise(x, 38) - .11);
+      const size = forestScale * (.26 + 1.14 * d) * (.62 + .78 * noise(x, 43));
+      const inset = forestScale * (.84 * pocket(x) + .33 * noise(x, 38) - .14);
       const y = crest[x] - max(1, min(.5 * gap(x), inset));
       const exposure = leftShoulder(x);
       const height = round(min(size, y - limit(x)) * smooth(gap(x) / (.96 * forestScale)) * (1 - .3 * exposure));
-      if (height > 3 && opening(x, y) < (.21 + .28 * d) * height && d > .23 + .32 * exposure) {
+      if (height > 3 && opening(x, y) < .12 * height && d > .23 + .32 * exposure) {
         const lit = noise(x, 71);
-        const cap = lit < .11 ? shade : lit < .53 ? blue : haze;
-        const sun = lit > .53 - .36 * exposure;
-        crown(x, y, height, sun ? pine : ink, sun ? slate : foothill, cap);
+        const cap = lit < .09 ? shade : lit < .44 ? blue : haze;
+        const sun = .46 * lit + .54 * rolling(x / 14, 58) > .48 - .36 * exposure;
+        frontStand.push([x, y, height, sun ? pine : ink, sun ? slate : foothill, cap]);
       }
-      x += 1 + floor(size * .31);
+      x += 1 + floor(size * (.174 + .396 * noise(x, 79)));
     }
+    frontStand.sort((a, b) => a[1] - b[1]);
+    for (const tree of frontStand) crown(...tree);
     hillside(snow, white);
 
-    // Tapering blue shadows follow the fall of the snow.
+    // The narrow trunk fans out to a broken crown on the sloping snow.
     function shadow(x, y, size, color) {
       const length = size * (1.21 + rand() * .43);
       for (let i = 0; i < length; i++) {
         const t = i / length;
-        const thick = (1 - t) * size * .15 * (.62 + rolling(i / 6, x) * .62);
-        for (let j = 0; j < thick; j++) dot(x + i, y + i * .22 - j, color);
+        const width = size * .104 * (1 - t) * smooth((t - .08) / .12);
+        const upper = round(width * (.43 + rolling(i / 3, x)));
+        const lower = round(width * (.24 + .74 * rolling(i / 4, y)));
+        for (let j = -upper; j <= lower; j++) dot(x + i, y + i * .22 + j, color);
       }
     }
 
@@ -738,6 +964,18 @@
       }
     }
 
+    // Short blue shadows anchor only the crowns touching the snow.
+    for (const [x, y, height] of frontStand) {
+      if (crest[x] - y > height * .24) continue;
+      const span = height * (.4 + .43 * noise(x, 70));
+      for (let j = 0; j < span; j++) {
+        const u = x + j, v = round(y + j * .29 + 1);
+        if (u >= w || v < crest[u]) continue;
+        dot(u, v, j < span * .52 ? shade : drift);
+        if (j < .45 * span && noise(x, j) > .34) dot(u, v + 1, drift);
+      }
+    }
+
     // Lay out whole stands of firs around a widening run. Each tree and
     // shadow is placed before drawing so no branches need to be cut away.
     const trees = [];
@@ -778,7 +1016,7 @@
       treeId = id;
       const near = size > th * .13;
       treeBase = y;
-      fir(x, y, size, size * (.149 + rand() * .058), near ? ink : pine, near ? pine : slate, branches);
+      fir(x, y, size, near, branches);
       treeBase = 0;
       stripe(x - size * .065, y, size * .22, drift);
       // A shallow pocket of shade and a sunlit lip at the foot of the trunk.
@@ -808,8 +1046,63 @@
       }
     }
     const field = snowfield(w, h, crest, trees, depth, owners, foreground);
+    const farY = max(...foreground);
+    // Connect the open run to the very same winding gap used to draw
+    // the forest. Sample by distance so the cat doesn't race round bends.
+    const gate = field.nearest(round(w / 2), farY);
+    const lakeTrail = [gate];
+    // The stand is several trees deep. Once a bough obscures a row,
+    // gaps between the trunks farther left don't reveal the trail again.
+    for (let i = w - 2; i >= 0; i--) trailCover[i] = min(trailCover[i], trailCover[i + 1]);
+    const radius = top * .04;
+    let behindTrees;
+    let [px, py] = gate;
+    trail: for (let i = 1; i <= 160; i++) {
+      const row = mix(gate[1], top * .65, i / 160);
+      const t = (row / top - .583) / .34;
+      const x = mix(gate[0], w * trailCenter(t), smooth((1.05 - t) / .27));
+      // Perspective flattens the far traverse as it turns behind the firs.
+      const y = row >= bendY + radius ? row : bendY + radius * Math.exp((row - bendY) / radius - 1);
+      const distance = Math.hypot(x - px, (y - py) * 1.6);
+      const steps = floor(distance * 2);
+      for (let j = 0; j < steps; j++) {
+        px += (x - px) / (distance * 2 - j);
+        py += (y - py) / (distance * 2 - j);
+        if (t < .5 && trailCover[round(px)] <= py) behindTrees ??= px;
+        if (behindTrees !== undefined && px < behindTrees - 6) break trail;
+        lakeTrail.push([px, py]);
+      }
+    }
+    field.distant = (x, y) => y >= skyline[x] && y <= min(waterline(x), ridge(x));
+    field.nearby = (x, y) => y > min(waterline(x), ridge(x)) && y < h;
     const trunks = new Map(trees.map(tree => [tree.id, tree.x]));
     const [startX, startY] = field.nearest(round(w * .59), round(bottom + (h - bottom) * .6));
+    // Leave room for both tips, including after a resize or a drop near a
+    // tree. A planted pair should never compete with a link for a click.
+    const anchors = Array.from(document.querySelectorAll('.home a'), link => {
+      const box = link.getBoundingClientRect();
+      return [(box.left - rect.left) * w / rect.width, (box.top - rect.top) * h / rect.height,
+        (box.right - rect.left) * w / rect.width, (box.bottom - rect.top) * h / rect.height];
+    });
+    function placeSkis(px, py) {
+      const cx = clamp(round(px), 10, w - 11), cy = clamp(round(py), 24, h - 6);
+      function open(x, y) {
+        if (y > h - 6 || !field.safe(x, y, 2)) return false;
+        if (anchors.some(([l, t, r, b]) => x >= l - 10 && x <= r + 10 && y >= t - 4 && y <= b + 25)) return false;
+        for (let j = y - 23; j <= y + 2; j++) {
+          for (let i = x - 8; i <= x + 8; i++) if (!field.snow(i, j)) return false;
+        }
+        return true;
+      }
+      for (let r = 0; r < max(w, h); r++) {
+        for (let i = -r; i <= r; i++) {
+          const dy = r - Math.abs(i);
+          if (open(cx + i, cy - dy)) return [cx + i, cy - dy];
+          if (dy && open(cx + i, cy + dy)) return [cx + i, cy + dy];
+        }
+      }
+    }
+    const skiSpot = placeSkis(startX - clamp(w * .08, 36, 60), max(startY, bottom + 28));
     const brush = new Uint32Array(1);
     const rgb = new Uint8Array(brush.buffer);
     function paint(x, y, color, opacity = 1) {
@@ -822,8 +1115,8 @@
       }
     }
     const cat = window.createSnowCat({
-      w, h, startX, startY, restore, ...field, paint,
-      colors: { white, frost, shade, blue, ink, ginger, gingerDark, gingerLight, cream }
+      w, h, startX, startY, farY, lakeTrail, restore, ...field, paint, skiSpot, placeSkis,
+      colors: { white, frost, shade, blue, slate, ink, ginger, gingerDark, gingerLight, cream, skiRed, skiLight }
     });
 
     // Only animate sparkles whose whole stroke lies on the visible water.
@@ -909,9 +1202,16 @@
       // dense needles the cat is in shade, with the branch pattern above it.
       const [x, y] = cat.position();
       const front = cat.depth();
-      for (let j = max(0, y - 30); j <= min(h - 1, y + 11); j++) {
-        for (let i = max(0, x - 18); i <= min(w - 1, x + 18); i++) {
+      const remaining = cat.trailRemaining();
+      for (let j = max(0, y - 32); j <= min(h - 1, y + 13); j++) {
+        for (let i = max(0, x - 22); i <= min(w - 1, x + 22); i++) {
           const p = j * w + i;
+          // At the far turn, mask the complete pose and both skis behind
+          // the firs. Soften only the last few pixels between branches.
+          if (remaining > 0 && remaining < 15 && pixels[p] !== background[p]) {
+            paint(i, j, background[p], j >= trailCover[i] ? 1 : 1 - smooth(remaining / 7));
+            continue;
+          }
           if (depth[p] <= front || pixels[p] === background[p]) continue;
           const color = background[p];
           const woody = Math.abs(i - trunks.get(owners[p])) <= 1;
@@ -942,16 +1242,22 @@
     const rect = canvas.getBoundingClientRect();
     const x = floor((event.clientX - rect.left) * canvas.width / rect.width);
     const y = floor((event.clientY - rect.top) * canvas.height / rect.height);
+    if (scene.cat.equippedCatAt(x, y)) return { x, y, cat: true };
+    if (scene.cat.skisAt(x, y)) return { x, y, skis: true };
+    if (scene.field.distant(x, y)) return { x, y, lake: true };
     const tree = scene.field.treeAt(x, y);
-    if (tree || scene.field.snow(x, y)) return { x, y, tree };
+    if (tree || scene.field.snow(x, y) || (scene.cat.away() && scene.field.nearby(x, y))) return { x, y, tree };
   }
   document.addEventListener('pointermove', event => {
     if (event.pointerType === 'mouse') document.body.classList.toggle('over-snow', !!targetAt(event));
   });
-  // A double-click on blank snow can otherwise select the closest word.
+  // The bio spans the middle of the snow. Word selection on the second
+  // press would swallow the run command, even in a paragraph's margins.
+  // Single-press drags can still select text, and links own their clicks.
   document.addEventListener('mousedown', event => {
-    if (event.button === 0 && event.detail === 2 && !event.target.closest('h1, p, nav') &&
-        targetAt(event)) event.preventDefault();
+    if (event.button || event.detail < 2 || event.ctrlKey || event.metaKey ||
+        event.altKey || event.shiftKey) return;
+    if (targetAt(event)) event.preventDefault();
   });
   let lastTap;
   document.addEventListener('click', event => {
@@ -962,12 +1268,29 @@
     const point = targetAt(event);
     if (!point) return;
     const now = performance.now();
-    // Touch browsers can report every tap as a single click.
-    let fast = event.detail === 2;
-    if (event.pointerType === 'touch') {
-      if (prior && now - prior.time < 350 &&
-          Math.hypot(event.clientX - prior.x, event.clientY - prior.y) < 22) fast = true;
-      if (!fast) lastTap = { time: now, x: event.clientX, y: event.clientY };
+    // Touch browsers may report every tap as a single click, or group
+    // the first tap on the cat with the preceding tap on the snow.
+    const touch = event.pointerType === 'touch';
+    const nearby = prior && Math.hypot(event.clientX - prior.x, event.clientY - prior.y) < (touch ? 22 : 6);
+    const fast = !!nearby && (now - prior.time < 350 || (!touch && event.detail >= 2));
+    if (!fast) lastTap = { time: now, x: event.clientX, y: event.clientY, cat: point.cat, skis: point.skis };
+    // Use the first hit so a moving cat can glide past the pointer, and
+    // arriving at a double-clicked destination never counts as removal.
+    const drop = fast && prior.cat;
+    if (drop || point.skis) {
+      const { skis, skiSpot } = scene.cat.save();
+      if (drop ? !skis : skis) return;
+      scene.cat.moveTo(...skiSpot, now / 1000, fast, undefined, true);
+      animate();
+      return;
+    }
+    // A single click on the cat does nothing. With reduced motion a ski
+    // pickup can already be complete by the second click.
+    if (point.cat || (fast && prior.skis)) return;
+    if (point.lake) {
+      scene.cat.goToLake(now / 1000, fast);
+      animate();
+      return;
     }
     const tree = point.tree && scene.field.perchAt(point.tree, point.x, point.y);
     const goal = tree?.approach || scene.field.nearest(point.x, point.y);
