@@ -36,7 +36,8 @@
     colors(0xffffff, 0xeff8fd, 0xd9ecf8, 0xb6d4e9, 0xabd3ec, 0x80adcc,
       0x7294af, 0x4c728d, 0x385e73, 0x284e60, 0x1b3549);
   const [deep, cobalt, lake, turquoise, shallows] = colors(0x255683, 0x316b99, 0x4085ac, 0x599db6, 0x83bdd0);
-  const [ginger, gingerDark, gingerLight, cream] = colors(0xe88a39, 0xae4e29, 0xffc06a, 0xffdda5);
+  const [ginger, gingerDark, gingerLight, cream, ivory, innerEar, nose, eye, russet, furShadow] =
+    colors(0xcf783e, 0x8e452f, 0xe9a36b, 0xe0cfc3, 0xf3e9da, 0xdf836b, 0x9a4b43, 0x37272b, 0xb65b36, 0xc4ad98);
   const [skiRed, skiLight] = colors(0xc45646, 0xfa9670);
 
   // Plan for the cat's whole body. A trunk blocks the route, while a
@@ -1116,7 +1117,8 @@
     }
     const cat = window.createSnowCat({
       w, h, startX, startY, farY, lakeTrail, restore, ...field, paint, skiSpot, placeSkis,
-      colors: { white, frost, shade, blue, slate, ink, ginger, gingerDark, gingerLight, cream, skiRed, skiLight }
+      colors: { white, frost, shade, blue, slate, ink, ginger, gingerDark, gingerLight, cream,
+        ivory, innerEar, nose, eye, russet, furShadow, skiRed, skiLight }
     });
 
     // Only animate sparkles whose whole stroke lies on the visible water.
