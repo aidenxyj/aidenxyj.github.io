@@ -1,0 +1,1062 @@
+// The little marmalade cat. Coordinates are canvas pixels at the cat's paws.
+window.createSnowCat = function createSnowCat({
+  w, h, startX, startY, colors, paint, safe, route,
+  snow = () => true, nearest = (x, y) => [x, y], perches = [], perchAt, restore
+}) {
+  const { white, shade, blue, ink, ginger, gingerLight, gingerDark, cream } = colors;
+  const { min, max, round, abs, sin, cos, atan2, hypot, PI } = Math;
+  const fur = { w: white, c: cream, l: gingerLight, o: ginger, b: gingerDark, k: ink };
+
+  // The face is nine pixels across. Keep the muzzle, cheek bars and ear
+  // markings in the same positions as the head turns through five views.
+  const profile = [
+    '..b....b.',
+    '..bo..bo.',
+    '..bllloo.',
+    '.llolobo.',
+    '.lkloooob',
+    'bccooobbo',
+    '.wwwclooo',
+    '..cwccbo.'
+  ];
+  const front = [
+    'b.......b',
+    'bo.....ob',
+    'bolllloob',
+    'loloboloo',
+    'olklclkoo',
+    'bocwwwcob',
+    '.cwwbwwc.',
+    '..cwwwc..'
+  ];
+  const toward = [
+    '.b......b',
+    '.bo....ob',
+    '.bolllooo',
+    '.lloboloo',
+    'lklclkoob',
+    'lcwwwcobo',
+    '.wbwwcloo',
+    '..cwccoo.'
+  ];
+  const away = [
+    '..b....b.',
+    '..bo..bo.',
+    '..ollolo.',
+    '.looboloo',
+    '.lobobooo',
+    'cllooobbo',
+    '.cboooloo',
+    '..looboo.'
+  ];
+  const back = [
+    'b.......b',
+    'bo.....ob',
+    'bolllloob',
+    'looobooob',
+    'loobobooo',
+    'bolobolob',
+    '.bolllob.',
+    '..ooobo..'
+  ];
+
+  // Seated and half-standing silhouettes. The head is placed separately
+  // so the chin can lift as the weight rolls back onto the haunches.
+  const seated = [
+    '..cwcloo....',
+    '...wcoooo...',
+    '...wcloobo..',
+    '...wclooooo.',
+    '...wclooooob',
+    '...wlooloboo',
+    '...clobooooo',
+    '...oloboooob',
+    '..cclobllobb',
+    '..bbobbbbbb.'
+  ];
+  const seatedChest = [
+    '..lcwwwcl..',
+    '..ocwwwco..',
+    '..olcwclo..',
+    '.loolclooo.',
+    '.loololoob.',
+    'looboolobob',
+    'looboolobob',
+    'looboloobob',
+    '.blccblccb.',
+    '..bbb.bbb..'
+  ];
+  const seatedBack = [
+    '...loobo...',
+    '...loboo...',
+    '..llooobo..',
+    '..looboob..',
+    '..looooob..',
+    '..lboooob..',
+    '.loobooobb.',
+    '.lobooooob.',
+    '.booooooob.',
+    '..bbbbbbb..'
+  ];
+  const crouch = [
+    '...ll........',
+    '..loollll....',
+    '..wclooobolo.',
+    '..wclooboobob',
+    '..wclooooooob',
+    '..wloooooloob',
+    '..clob.loobob',
+    '..olo..loooob',
+    '.cclo..loooob',
+    '.bbb..bbbbbb.'
+  ];
+  const risingChest = [
+    '...loool...',
+    '..looooob..',
+    '..looooob..',
+    '.locwwwcob.',
+    '.locwwwcob.',
+    '.lolcwclob.',
+    '.bobololob.',
+    '.bobololob.',
+    '..lccblcc..',
+    '..bbb.bbb..'
+  ];
+  const risingBack = [
+    '...loooo...',
+    '...loboo...',
+    '..looooob..',
+    '..lobobob..',
+    '..looooob..',
+    '.looboboob.',
+    '.looooooob.',
+    '..bob.obob.',
+    '..loo.oob..',
+    '..bbl.bbb..'
+  ];
+
+  // Draw the tabby as a single silhouette at each viewing angle. The
+  // shoulder blades and paws can move without stretching the rib cage.
+  const sideBody = [
+    '.lll...lllll.',
+    'loooooloboboo',
+    'loooboobooboo',
+    'wooooboooooob',
+    'wcoooooooooob',
+    '.wcooooooloob',
+    '.wwcwww..loo.'
+  ];
+  const downhill = [
+    '.......lll..',
+    '.....lloboo.',
+    '....loooobob',
+    '...looboooob',
+    '..loooboooob',
+    '.looooloooob',
+    'wwoooooooob.',
+    'wwcooooool..',
+    '.wwllooow...',
+    '..wwwww.....'
+  ];
+  const uphill = [
+    '..lll.......',
+    '..looo......',
+    '..lobol.....',
+    '..wloobol...',
+    '...loooobo..',
+    '....looooob.',
+    '.....looooob',
+    '......looob.',
+    '.......loob.',
+    '.......lob..'
+  ];
+  const chest = [
+    '..llll..',
+    '.loooob.',
+    '.loooob.',
+    'loooooob',
+    'loooooob',
+    'loooooob',
+    'locwwcob',
+    'lcwwwwcb',
+    '.cwwwwc.',
+    '.cwwwwc.',
+    '..lwwb..'
+  ];
+  const haunches = [
+    '..loobo..',
+    '..loboo..',
+    '..loobo..',
+    '..looob..',
+    '..loboo..',
+    '..loooo..',
+    '.lobooob.',
+    '.looooob.',
+    '..looob..',
+    '..loobb..',
+    '...lob...'
+  ];
+  const lookingUp = [
+    '...b...b.',
+    '..lblobo.',
+    '.llolool.',
+    'blkloobob',
+    'ccclooobo',
+    '.wwcoobbo',
+    '..wwcloo.',
+    '...ccbo..'
+  ];
+  const perched = [
+    '...ll..lll..',
+    '..clloolobbo',
+    '.cwclooboobo',
+    '.cwclobooobb',
+    '.lwcloolloob',
+    '.owclbllobb.',
+    '.bwcbbbbbb..',
+    '..cc........'
+  ];
+
+  const position = () => [round(x), round(y)];
+  const smooth = t => t <= 0 ? 0 : t >= 1 ? 1 : t * t * (3 - 2 * t);
+  const mix = (a, b, t) => a + (b - a) * t;
+  // The direction and stride are measured on the foreshortened snow plane.
+  const pace = 25, perspective = 1.6;
+  // A 16-pixel profile represents 44 cm from nose to rump. The snow
+  // plane projects its depth by 1/perspective, so verticals shorten too.
+  const bodyLength = 16;
+  const leapLength = 1.16 * bodyLength;
+  const gravity = 9.81 * (bodyLength / .44) * Math.sqrt(1 - 1 / perspective ** 2);
+  const printLifetimeMs = 16000;
+  let x = startX, y = startY, facing = 1;
+  let next = 0, path = [], previousTime, carry = 0;
+  let stride = 0, dx = -1, dy = 0, standing = 0, view = 0;
+  let running = false, trot = 0;
+  let runUp = 0, flight = 0, height = 0, jump, redirect, landed = -Infinity;
+  let treeGoal, climb;
+  let compression = 0, push = 0;
+  let lookUntil = -Infinity, lookSide = 0;
+  const prints = [];
+  const powder = [];
+  let still = false;
+  // Side is anatomical. It stays with the paw even if the cat turns around.
+  const paws = [-1, 1].map(side => ({
+    front: { side, joint: 4.25, offset: side < 0 ? .2 : .7 },
+    hind: { side, joint: -4.25, offset: side < 0 ? .5 : 0 }
+  }));
+
+  function stamp(px, py, time, depth = 1) {
+    const ix = round(px), iy = round(py);
+    if (!snow(ix, iy)) return;
+    if (prints.length >= 256) prints.shift();
+    const mark = [ix, iy, time, depth];
+    prints.push(mark);
+    return mark;
+  }
+
+  // Fade each impression into the actual snow beneath it, even while seated.
+  function tracks(nowMs) {
+    while (prints.length && nowMs - prints[0][2] >= printLifetimeMs) prints.shift();
+    for (const mark of prints) {
+      const [px, py] = mark;
+      mark[2] ??= nowMs;
+      const age = min(1, max(0, (nowMs - mark[2]) / printLifetimeMs));
+      const opacity = mark[3] * (1 - age) ** 2 * (1 + 2 * age);
+      ground(px, py, blue, opacity);
+      ground(px + 1, py, shade, opacity);
+      ground(px, py - 1, shade, opacity);
+    }
+  }
+
+  // Powder leaves the contact point in a fan, independent of the cat's
+  // subsequent motion. Tiny foot scuffs share the gravity of a larger puff.
+  function scatter(mark, time, count, kick, spread, lift, foreground = false) {
+    if (still || !mark) return;
+    for (let i = 0; i < count; i++) {
+      const along = kick * (.38 + .86 * Math.random());
+      const across = spread * (2 * (i + Math.random()) / count - 1);
+      powder.push({
+        x: mark[0], y: mark[1], time,
+        vx: dx * along + dy * perspective * across,
+        vy: dy * along - dx * across / perspective,
+        vz: lift * (.5 + .55 * Math.random()),
+        clump: count > 4 && i % 3 === 0, foreground
+      });
+    }
+  }
+
+  function spray(seconds, foreground) {
+    for (let i = powder.length - 1; i >= 0; i--) {
+      const p = powder[i];
+      if (p.foreground !== foreground) continue;
+      const age = max(0, seconds - p.time);
+      const fall = gravity * age / 2;
+      if (fall >= p.vz) {
+        powder.splice(i, 1);
+        continue;
+      }
+      const u = round(p.x + p.vx * age);
+      const v = round(p.y + (p.vy - p.vz + fall) * age);
+      const opacity = 1 - smooth((fall / p.vz - .42) / .58);
+      ground(u, v, shade, opacity);
+      if (p.clump) {
+        ground(u + 1, v, shade, .74 * opacity);
+        ground(u, v + 1, blue, .55 * opacity);
+        ground(u, v - 1, white, opacity);
+      }
+    }
+  }
+
+  // Bow each clear stretch of trail. Try both sides and progressively
+  // shallower arcs before following the original route in a tight gap.
+  function meander(ax, ay, bx, by) {
+    const vx = bx - ax, vy = by - ay, length = hypot(vx, vy);
+    if (!length) return;
+    const steps = Math.ceil(2 * length);
+    const waves = length > 105 ? 2 : 1;
+    const width = min(length * .14 / waves, 19) * (.65 + Math.random() * .35);
+    const sign = Math.random() < .5 ? -1 : 1;
+    const start = path.length;
+    for (const offset of [width, -width, width * .45, -width * .45, 0]) {
+      path.length = start;
+      for (let i = 1; i <= steps; i++) {
+        const t = i / steps;
+        const bend = sign * offset * sin(t * PI * waves) * sin(t * PI);
+        const px = ax + vx * t - vy * bend / length;
+        const py = ay + vy * t + vx * bend / length;
+        // Only wander off the planned line on open snow.
+        if (!safe(round(px), round(py), offset ? 2 : 1)) {
+          if (offset) break;
+          // A grid route may graze the corner of a blocked cell.
+          continue;
+        }
+        path.push([px, py]);
+      }
+      if (path.length === start + steps) break;
+    }
+  }
+
+  function moveTo(tx, ty, seconds, fast = false, tree) {
+    // Finish a leap or back down the trunk before following the latest click.
+    // Choosing the current perch again reverses a descent.
+    if (jump || climb) {
+      const same = tree && climb && tree.id === climb.tree.id &&
+        tree.seatX === climb.tree.seatX && tree.seatY === climb.tree.seatY;
+      redirect = same ? null : [tx, ty, fast, tree];
+      return true;
+    }
+    const [ax, ay] = position();
+    const walking = next < path.length;
+    const goal = path[path.length - 1];
+    // A double-click speeds up the walk already begun by its first click.
+    if (goal && round(goal[0]) === tx && round(goal[1]) === ty) {
+      treeGoal = tree;
+      running = fast;
+      return true;
+    }
+    const corners = route(ax, ay, tx, ty);
+    if (!corners.length && (ax !== tx || ay !== ty)) return false;
+    treeGoal = tree;
+    running = fast;
+    path = [];
+    next = 0;
+    if (!walking) {
+      carry = 0;
+      previousTime = seconds;
+    }
+    let fromX = x, fromY = y;
+    for (const [bx, by] of corners) {
+      meander(fromX, fromY, bx, by);
+      fromX = bx;
+      fromY = by;
+    }
+    if (path.length && seconds != null) {
+      lookSide = Math.sign(tx - x);
+      lookUntil = seconds + .22;
+    }
+    return true;
+  }
+
+  function followRedirect(seconds) {
+    const [tx, ty, fast, tree] = redirect;
+    redirect = null;
+    moveTo(tx, ty, seconds, fast, tree);
+  }
+
+  // Turn into bends and slow down to change direction on a new click.
+  function faceForward(dt) {
+    const [nx, ny] = path[min(next + 9, path.length - 1)];
+    const target = atan2((ny - y) * perspective, nx - x);
+    const current = atan2(dy * perspective, dx);
+    const delta = atan2(sin(target - current), cos(target - current));
+    const turn = min(10 * dt, max(-10 * dt, delta));
+    dx = cos(current + turn);
+    dy = sin(current + turn) / perspective;
+    // Leave a margin between views so shallow turns do not flicker.
+    const slope = abs(dy);
+    if (slope < (view === 0 ? .37 : .26)) view = 0;
+    else if (slope > (view === 2 ? .53 : .59)) view = 2;
+    else view = 1;
+    if (view !== 2) facing = dx < 0 ? 1 : -1;
+    return max(.12, cos(delta - turn));
+  }
+
+  // Use the very same projection for a leg and for its impression. Convert
+  // back to local sprite coordinates only when drawing the leg.
+  function project(distance, side, height = 0) {
+    const lateral = side * (1.38 + abs(dy));
+    return [(dx * distance + dy * perspective * lateral) * facing,
+      dy * distance - dx * lateral / perspective - 4 * abs(dy) - height];
+  }
+
+  // In a trot the diagonal paws move together and spend less time grounded.
+  const cycle = speed => 13 + 3.5 * speed;
+  const stance = speed => .62 - .10 * speed;
+  const timing = (paw, speed) => paw.offset - (paw.joint > 0 ? .2 * speed : 0);
+
+  function plant(paw, fore, cx, cy, time) {
+    const [tx, ty] = path[path.length - 1] || [cx, cy];
+    const reach = min(cycle(trot) * stance(trot) / 2, hypot(tx - cx, (ty - cy) * perspective));
+    const [u, v] = project(paw.joint + reach, paw.side);
+    let px = round(cx + u * facing), py = round(cy + v);
+    // A hind paw normally steps into the print on its own side. On a
+    // sharp bend the earlier print can be too far away to reach.
+    const index = fore ? prints.indexOf(fore) : -1;
+    if (index >= 0 && hypot(px - fore[0], py - fore[1]) <= 2) {
+      [px, py] = fore;
+      prints.splice(index, 1);
+    }
+    paw.contact = stamp(px, py, time, paw.joint > 0 ? .68 : 1);
+  }
+
+  // Aim just over a body length down the existing route. There must
+  // be a clear straight line to it and enough snow left to slow down.
+  function launch(speed, seconds) {
+    let end = next, distance = 0;
+    while (end < path.length - 15) {
+      const [tx, ty] = path[end];
+      distance = hypot(tx - x, (ty - y) * perspective);
+      if (distance >= leapLength) break;
+      end++;
+    }
+    if (end >= path.length - 15 || distance > leapLength + 1) return;
+    const [tx, ty] = path[end];
+    const ux = (tx - x) / distance, uy = (ty - y) / distance;
+    if (ux * dx + uy * dy * perspective ** 2 < .96) return;
+    for (let s = 0; s < distance; s += .5) {
+      const ix = round(x + ux * s), iy = round(y + uy * s);
+      if (!safe(ix, iy) || !safe(ix - 1, iy) || !safe(ix + 1, iy) ||
+          !safe(ix, iy - 1) || !safe(ix, iy + 1)) return;
+    }
+    dx = ux;
+    dy = uy;
+    const duration = distance / speed;
+    jump = { x, y, tx, ty, end, duration, elapsed: 0 };
+    runUp = carry = 0;
+    for (const { front, hind } of paws) {
+      const [u, v] = project(-7, hind.side);
+      const mark = stamp(x + u * facing, y + v, round(seconds * 1000));
+      scatter(mark, seconds, 6, -32, 21, 44);
+      front.contact = hind.contact = null;
+    }
+  }
+
+  function fly(dt, seconds) {
+    jump.elapsed += dt;
+    const { tx, ty, duration, elapsed } = jump;
+    flight = min(1, elapsed / duration);
+    x = mix(jump.x, tx, flight);
+    y = mix(jump.y, ty, flight);
+    // Equal takeoff and landing elevations give v_z = g * duration / 2.
+    height = .5 * gravity * elapsed * (duration - elapsed);
+    if (flight < 1) return 0;
+    next = jump.end + 1;
+    jump = null;
+    height = flight = 0;
+    const remaining = elapsed - duration;
+    landed = seconds - remaining;
+    runUp = -1.5 * cycle(trot);
+    const { front } = paws[facing === 1 ? 1 : 0];
+    stride = Math.ceil(stride) - timing(front, trot);
+    plant(front, null, x, y, round(landed * 1000));
+    scatter(front.contact, landed, 10, 39, 42, 49);
+    scatter(front.contact, landed, 7, -18, 35, 35, true);
+    if (redirect) followRedirect(landed);
+    return remaining;
+  }
+
+  function advance(seconds, reducedMotion) {
+    let dt = previousTime == null ? 0 : max(0, min(.15, seconds - previousTime));
+    previousTime = seconds;
+    if (climb) {
+      climbStep(dt, seconds);
+      if (climb) return;
+      dt = 0;
+    }
+    if (reducedMotion) {
+      jump = null;
+      powder.length = runUp = flight = height = 0;
+      if (redirect) followRedirect(seconds);
+    } else if (jump) {
+      dt = fly(dt, seconds);
+      if (jump) return;
+    }
+    if (!running) runUp = 0;
+    if (next >= path.length) {
+      if (standing) {
+        standing = reducedMotion ? 0 : max(0, standing - dt * 1.72);
+        if (standing < .72) {
+          trot = 0;
+          for (const { front, hind } of paws) front.contact = hind.contact = null;
+        }
+      }
+      return;
+    }
+    // Ears lead the turn. A new click reverses a sit from its current pose.
+    if (!reducedMotion && seconds < lookUntil - .14 && !standing) return;
+    const alignment = faceForward(reducedMotion ? 1 : dt);
+    standing = min(1, standing + dt * 3.1);
+    const ease = alignment * min(smooth((standing - .65) / .35), .32 + (path.length - next) / 35);
+    const speed = pace * (running ? 2.15 : 1) * (1 + .115 * sin(stride * 1.3));
+    if (!reducedMotion && running && runUp >= 10 && trot > .9 && ease > .96) {
+      launch(speed, seconds - dt);
+      if (jump) {
+        fly(dt, seconds);
+        return;
+      }
+    }
+    let budget = reducedMotion ? Infinity : carry + speed * dt * ease;
+
+    while (next < path.length) {
+      const [nx, ny] = path[next];
+      const step = hypot(nx - x, (ny - y) * perspective);
+      if (step > budget) break;
+      if (reducedMotion) faceForward(1);
+      const nextTrot = running && path.length - next > 12
+        ? min(1, trot + step / 7) : max(0, trot - step / 7);
+      const nextStride = stride + step / cycle(nextTrot);
+      // Integrate contacts along each short segment, including any
+      // touchdowns between frames on a slow display.
+      for (const { front, hind } of paws) {
+        for (const paw of [front, hind]) {
+          const phase = stride + timing(paw, trot);
+          const end = nextStride + timing(paw, nextTrot);
+          const release = Math.floor(phase) + stance(trot);
+          if (paw === hind && phase < release && end >= release) {
+            scatter(paw.contact, seconds, running ? 4 : 3, running ? -24 : -18, 13, running ? 35 : 30);
+          }
+          const landing = Math.floor(phase) + 1;
+          if (end < landing) continue;
+          const t = (landing - phase) / (end - phase);
+          plant(paw, paw === hind && front.contact, mix(x, nx, t), mix(y, ny, t), round(seconds * 1000));
+        }
+      }
+      if (running) runUp += step;
+      next++;
+      stride = nextStride;
+      trot = nextTrot;
+      budget -= step;
+      x = nx;
+      y = ny;
+    }
+    carry = next < path.length ? budget : 0;
+    if (next === path.length) {
+      running = false;
+      if (reducedMotion) {
+        standing = trot = 0;
+        for (const { front, hind } of paws) front.contact = hind.contact = null;
+      }
+      path = [];
+      next = 0;
+    }
+  }
+
+  function ground(px, py, color, opacity) {
+    if (snow(px, py)) paint(px, py, color, opacity);
+  }
+
+  function shadow(moving) {
+    const width = moving ? round(4 + abs(dx) * 3) : 4;
+    for (let i = 0; i < width + 17; i++) {
+      const thick = (1 - i / (width + 17)) * 2.6;
+      for (let j = 0; j < thick; j++) {
+        ground(round(x) - width + i, round(y) + 1 + round(i * .22) - j, shade, 1 - height * .065);
+      }
+    }
+  }
+
+  function block(px, py, color) {
+    // Round only after the local pose has been placed on the slope.
+    paint(round(x + px * facing), round(y + py - height), color);
+  }
+
+  function sprite(rows, left, top) {
+    for (let row = 0; row < rows.length; row++) {
+      for (let col = 0; col < rows[row].length; col++) {
+        const c = rows[row][col];
+        if (c !== '.') block(left + col, top + row, fur[c]);
+      }
+    }
+  }
+
+  function stroke(a, b, color, width = 1) {
+    const n = max(1, Math.ceil(max(abs(a[0] - b[0]), abs(a[1] - b[1]))));
+    for (let i = 0; i <= n; i++) {
+      const px = a[0] + (b[0] - a[0]) * i / n;
+      const py = a[1] + (b[1] - a[1]) * i / n;
+      for (let j = 0; j < width; j++) block(px + j - (width - 1) / 2, py, color);
+    }
+  }
+
+  function head(rows, left, top, seconds) {
+    const alert = seconds < lookUntil;
+    const blink = !standing && seconds % 6.7 > 6.55;
+    for (let row = 0; row < rows.length; row++) {
+      for (let col = 0; col < rows[row].length; col++) {
+        const c = rows[row][col];
+        if (c === '.') continue;
+        const ear = row === 0 && alert;
+        const tilt = ear ? lookSide * facing : 0;
+        block(left + col + (ear && !tilt ? Math.sign(4 - col) : tilt), top + row,
+          blink && c === 'k' ? gingerDark : fur[c]);
+      }
+    }
+  }
+
+  // A planted paw stays in world coordinates. During swing the wrist folds
+  // and the paw comes forward while the shoulder rises above the rib cage.
+  function leg(paw, near, phase, weight) {
+    const front = paw.joint > 0;
+    const t = (phase + timing(paw, trot)) % 1;
+    const contact = stance(trot);
+    const swing = max(0, (t - contact) / (1 - contact));
+    let reach = weight * cycle(trot) * (contact / 2 - t + smooth(swing));
+    let lift = weight * (1.85 + trot) * sin(PI * swing);
+    if (jump) {
+      const open = smooth((flight - .12) / .61);
+      const lead = near ? 0 : 1.3;
+      reach = front ? mix(-1, 4.3 - lead, open) : mix(-3 + lead, 2.5, open);
+      lift = front ? 3.3 * (1 - open) : 2.8 * sin(PI * flight) + flight;
+    } else if (push) {
+      reach = mix(reach, front ? -1 : -2.75, push);
+      lift = mix(lift, front ? 2 : 0, push);
+    }
+    const joint = paw.joint;
+    // Tuck the upper legs under the narrower back. The feet keep
+    // their original projection so each step still meets its print.
+    const rear = dy < 0 && view !== 0;
+    const side = rear && view === 2 ? paw.side * .86 : paw.side;
+    const coat = near || view === 2 ? ginger : gingerDark;
+    const hip = project(joint + reach * .18, side, (front ? 6 : 5.7) + lift * .4 - compression);
+    const knee = project(joint + reach * .26 + (front ? -.7 : 1.18), side, 3.6 + lift * .47 - .5 * compression);
+    const ankle = project(joint + reach * .76 - (front ? .26 : 1.28), paw.side, 1.48 + lift * .84);
+    const foot = project(joint + reach, paw.side, lift);
+    if (paw.contact && !swing && !push) {
+      const [px, py] = paw.contact;
+      const u = (px - x) * facing, v = py - y;
+      // Release a foot if a sudden reversal would twist the leg across the body.
+      if (hypot(u - foot[0], v - foot[1]) > 3.5) paw.contact = null;
+      else {
+        foot[0] = mix(foot[0], u, weight);
+        foot[1] = mix(foot[1], v, weight);
+      }
+    }
+    stroke(hip, knee, coat, front || rear ? 2 : 3);
+    stroke(knee, ankle, coat, 2);
+    stroke(ankle, foot, coat, 2);
+    block(foot[0], foot[1], near || view === 2 ? cream : gingerDark);
+  }
+
+  // The tail settles last. Leave a quiet stretch between short tip flicks.
+  function tail(seconds, phase) {
+    const up = smooth(standing / .67);
+    const rise = smooth((standing - .28) / .68);
+    const [hx, hy] = project(-4, 0, 7 - compression);
+    const root = [mix(view ? 2 : 4, hx, rise), mix(-1.5, hy, rise)];
+    const sway = sin(seconds * 2.7 + .45 * sin(2 * PI * phase));
+    const flick = sin(PI * min(1, (seconds % 5.4) / 1.32)) ** 2;
+    const under = p => [p[0] + up, p[1] + 1 - up];
+    let last = root;
+    for (let i = 1; i <= 12; i++) {
+      const t = i / 12;
+      const curl = sin(t * (2.65 - .22 * sway)) * (6.2 + .8 * sway);
+      const tip = t ** 3;
+      const point = [
+        root[0] + mix(11 * t - (1.8 + flick) * tip, mix(curl, 9 * t, trot), up),
+        root[1] + mix(1.5 * sin(t * PI) - (1 + 3 * flick) * tip,
+          -(7 - 5 * trot) * t - sin(t * 4 + seconds * 2) * t + height * (.5 - flight) * t, up)
+      ];
+      stroke(under(last), under(point), i > 10 ? blue : gingerDark);
+      stroke(last, point, i > 10 ? white : i % 4 === 0 ? gingerDark : ginger);
+      last = point;
+    }
+  }
+
+  function pose(seconds) {
+    const phase = stride % 1;
+    const awayFromUs = dy < 0 && view !== 0;
+    const face = view === 0 ? profile : view === 1 ? (awayFromUs ? away : toward)
+      : awayFromUs ? back : front;
+    if (!awayFromUs) tail(seconds, phase);
+
+    if (standing < .72) {
+      const rising = standing > .34;
+      const amount = smooth((standing - .24) / .53);
+      if (!view) {
+        if (rising) sprite(crouch, -7, -9);
+        else sprite(seated, -6, -9);
+        head(face, -7 - round(2 * amount), -16 + round(2 * amount), seconds);
+      } else {
+        const offset = view === 1 ? 2 + round(1.5 * amount) : 0;
+        const top = -16 + round((awayFromUs ? -3 : 2) * amount);
+        if (awayFromUs) {
+          stroke([-offset, top + 6], [0, -8], ginger, 5);
+          head(face, -4 - offset, top, seconds);
+          sprite(rising ? risingBack : seatedBack, -5, -9);
+        } else {
+          stroke([-offset, top + 6], [0, -7], cream, 4);
+          sprite(rising ? risingChest : seatedChest, -5, -9);
+          head(face, -4 - offset, top, seconds);
+        }
+      }
+      if (awayFromUs) tail(seconds, phase);
+      return;
+    }
+
+    const weight = smooth((standing - .72) / .28);
+    const near = paws[facing === 1 ? 1 : 0];
+    const far = paws[facing === 1 ? 0 : 1];
+    const swing = (phase + timing(near.front, trot)) % 1;
+    const contact = stance(trot);
+    const lift = swing > contact ? weight * sin(PI * (swing - contact) / (1 - contact)) : 0;
+    const bob = jump ? round(cos(PI * flight)) : round(.68 * lift);
+    const headX = view === 2 ? -4 : -4 - round(5.5 * abs(dx));
+    const headY = -14 + round(8 * min(0, dy) + 1.5 * trot) - bob + compression;
+    leg(far.front, false, phase, weight);
+    leg(far.hind, false, phase, weight);
+    if (view) leg(awayFromUs ? near.front : near.hind, true, phase, weight);
+    if (!view) {
+      const spine = -10 - round(3 * abs(dy)) + compression;
+      sprite(sideBody, -6, spine);
+      const shoulder = -4 - round(sin(swing * 2 * PI));
+      block(shoulder, spine - bob, gingerLight);
+      block(shoulder + 1, spine - bob, gingerLight);
+      leg(near.hind, true, phase, weight);
+      leg(near.front, true, phase, weight);
+      head(face, headX, headY, seconds);
+    } else {
+      if (awayFromUs) {
+        stroke([headX + 4, headY + 6], [view === 2 ? 0 : -2, -10], ginger, 4);
+        head(face, headX, headY, seconds);
+      }
+      if (view === 1) sprite(awayFromUs ? uphill : downhill, -6, -13 + compression);
+      else sprite(awayFromUs ? haunches : chest, -4, -14 + compression);
+      leg(awayFromUs ? near.hind : near.front, true, phase, weight);
+      if (awayFromUs) tail(seconds, phase);
+      else head(face, headX, headY, seconds);
+    }
+  }
+
+  // The launch feeds directly into a continuous climb. Only the paws
+  // stop on the bark. The spine keeps travelling while weight shifts.
+  const gather = .22, launchTime = .26, gripTime = gather + launchTime;
+  const climbSpeed = 44, gripStride = 12, mantleTime = .6;
+
+  function climbPlan(tree, firstGrip = 18) {
+    const rise = tree.approach[1] - tree.forkY;
+    const hook = min(10, rise);
+    const spring = min(firstGrip, rise - hook);
+    const distance = rise - hook - spring;
+    const traverse = abs(tree.seatX - tree.x) - 3;
+    const mount = gripTime + distance / climbSpeed;
+    const settle = mount + mantleTime + traverse / 24;
+    return { tree, hook, spring, distance, mount, traverse, settle,
+      duration: settle + .4, time: 0 };
+  }
+
+  function beginClimb(tree, progress = 0, firstGrip) {
+    climb = climbPlan(tree, firstGrip);
+    climb.time = progress * climb.duration;
+    treeGoal = null;
+    running = false;
+    trot = runUp = view = dy = 0;
+    facing = tree.side;
+    dx = -facing;
+    lookUntil = -Infinity;
+    for (const { front, hind } of paws) front.contact = hind.contact = null;
+  }
+
+  function climbStep(dt, seconds) {
+    const before = climb.time;
+    const elapsed = still ? climb.duration : dt;
+    const nextTree = redirect?.[3];
+    if (nextTree?.id === climb.tree.id) {
+      // Work back only to the fork shared by these two paths. A low bough
+      // can be below the original jump, so extend the climb down to it.
+      const plan = climbPlan(nextTree, climb.spring);
+      if (!still && before >= gather && plan.spring < climb.spring) {
+        if (before < gripTime) {
+          climb.time = min(gripTime, before + elapsed);
+          return;
+        }
+        const extended = climbPlan(climb.tree, plan.spring);
+        extended.time = before + (extended.mount - climb.mount);
+        climb = extended;
+      }
+      const shared = min(climb.mount, plan.mount);
+      if (!still && climb.time > shared) {
+        climb.time = max(shared, climb.time - elapsed);
+        if (climb.time > shared) return;
+      }
+      plan.time = still ? plan.duration : climb.time;
+      climb = plan;
+      redirect = null;
+      return;
+    }
+    climb.time = min(climb.duration, before + (redirect ? -elapsed : elapsed));
+    if (before < gather && climb.time >= gather) scatter(climb.tree.approach, seconds, 8, -25, 32, 32);
+    if (before >= gather && climb.time < gather) scatter(climb.tree.approach, seconds, 9, -12, 36, 36);
+    if (!redirect || climb.time > 0) return;
+    [x, y] = climb.tree.approach;
+    climb = null;
+    followRedirect(seconds);
+  }
+
+  // Both ends of the spine have their own timing. The shoulders reach
+  // first, then the hindquarters fold underneath for the next launch.
+  function treeBody(shoulder, hip) {
+    for (let i = 0; i <= 8; i++) {
+      const t = i / 8;
+      const u = mix(shoulder[0], hip[0], t);
+      const v = mix(shoulder[1], hip[1], t) - sin(t * PI) * .8;
+      for (let j = -2; j <= 2; j++) {
+        const r = abs(j) === 2 ? 1 : 2;
+        for (let k = -r; k <= r; k++) {
+          const c = j === -2 ? gingerLight : j === 2 && i < 4 ? cream : ginger;
+          block(u + k, v + j, c);
+        }
+      }
+    }
+    const upright = abs(shoulder[1] - hip[1]) > abs(shoulder[0] - hip[0]);
+    for (const t of [.22, .57, .89]) {
+      const u = mix(shoulder[0], hip[0], t);
+      const v = mix(shoulder[1], hip[1], t) - sin(t * PI) * .8;
+      if (upright) stroke([u + 2, v - 1], [u + 1, v], gingerDark);
+      else stroke([u, v - 2], [u - 1, v - 1], gingerDark);
+    }
+  }
+
+  function treeTail(hip, angle, bend, seconds) {
+    let last = hip;
+    for (let i = 1; i <= 12; i++) {
+      const t = i / 12;
+      const a = angle + t * bend + .32 * t * sin(2.1 * seconds - 2 * t);
+      const next = [last[0] + cos(a), last[1] + sin(a)];
+      const edge = p => [p[0] + round(sin(a)), p[1] + round(abs(cos(a)))];
+      stroke(edge(last), edge(next), i > 10 ? blue : gingerDark);
+      stroke(last, next, i > 10 ? white : i % 4 ? ginger : gingerDark);
+      last = next;
+    }
+  }
+
+  function treePose(seconds) {
+    const { tree, time, spring, distance, mount } = climb;
+    if (time >= mount) return branchPose(seconds);
+    const [ax, ay] = tree.approach;
+    facing = tree.side;
+    standing = 1;
+    if (time < gather) {
+      x = ax;
+      y = ay;
+      const load = smooth(time / gather);
+      shadow(true);
+      treeTail([4, -6 + 2 * load], mix(-.6, .35, load), -1.4, seconds);
+      sprite(crouch, -7, -9 + round(load));
+      head(load < .45 ? profile : lookingUp, -9 + round(load), -14, seconds);
+      return;
+    }
+
+    const leap = min(1, (time - gather) / launchTime);
+    const open = smooth(leap / .72);
+    const travel = max(0, time - gripTime) * climbSpeed;
+    const cycle = travel / gripStride;
+    const weight = smooth(travel / 5) * smooth((distance - travel) / 5);
+    const stretch = (.5 - .5 * cos(2 * PI * cycle)) * weight;
+    const reach = (.5 - .5 * cos(2 * PI * cycle + .9)) * weight;
+    x = mix(ax, tree.x + facing * 4, leap);
+    y = ay - spring * leap - .5 * gravity * launchTime ** 2 * leap * (1 - leap) - travel;
+
+    const hip = [mix(4, 3 - 1.65 * stretch, open), -4 + .8 * stretch];
+    const shoulder = [mix(-3, -.8 + .8 * reach, open), mix(-6, -9 - .9 * reach, open)];
+    const bark = (tree.x - x) * facing;
+    function legs(near) {
+      // During contact the paw's world position stays fixed while the
+      // body rises. Hind paws release later and follow a tighter arc.
+      function grip(offset, height) {
+        const phase = cycle + offset;
+        const lift = smooth((phase % 1 - .5) * 2);
+        const anchor = gripStride * (Math.floor(phase) + lift - offset + .25);
+        const hold = max(0, min(distance, anchor));
+        return [bark + (near ? 2 : 0) + 1.7 * sin(PI * lift) * weight,
+          height + travel - hold];
+      }
+      const fore = grip(near ? .42 : .92, near ? -10 : -9);
+      const hind = grip(near ? .03 : .53, -1);
+      const tuck = smooth((leap - .32) / .68);
+      fore[0] = mix(-4, fore[0], open);
+      fore[1] = mix(0, fore[1], open);
+      hind[0] = mix(4, hind[0], tuck);
+      hind[1] = mix(1, hind[1], tuck);
+      const knee = [hip[0] - 3, hip[1] - 1 + stretch];
+      const heel = [mix(hip[0], hind[0], .32), hind[1] - 1];
+      const elbow = [shoulder[0] + 1, mix(shoulder[1], fore[1], .55) + 2];
+      const coat = near ? ginger : gingerDark;
+      stroke(hip, knee, coat, 3);
+      stroke(knee, heel, coat, 2);
+      stroke(heel, hind, coat, 2);
+      stroke([heel[0], heel[1] - 1], [hind[0], hind[1] - 1], coat);
+      stroke(shoulder, elbow, coat, 3);
+      stroke(elbow, fore, near ? gingerLight : coat, 2);
+      stroke([elbow[0], elbow[1] + 1], [fore[0], fore[1] + 1], coat);
+      for (const paw of [fore, hind]) stroke(paw, [paw[0] - 1, paw[1]], near ? cream : gingerDark);
+    }
+    treeTail(hip, mix(.35, .93 + .25 * stretch, open), mix(-1.4, 1.05, open), seconds);
+    legs(false);
+    treeBody(shoulder, hip);
+    legs(true);
+    head(lookingUp, shoulder[0] - 5, shoulder[1] - 8, seconds);
+  }
+
+  // Hook the leading paw, roll the shoulders over the branch and bring
+  // the hind feet up. Only then walk out along the bough and settle low.
+  function branchPose(seconds) {
+    const { tree, time, mount, settle, traverse, hook } = climb;
+    const { x: trunk, side, seatX, seatY, forkY } = tree;
+    const dir = Math.sign(seatX - trunk);
+    const turn = dir === side;
+    const rise = min(1, (time - mount) / mantleTime);
+    const chestUp = smooth(rise / .73);
+    const hipUp = smooth((rise - .27) / .68);
+    const across = traverse ? smooth((time - mount - mantleTime) / (settle - mount - mantleTime)) : 0;
+    const rest = smooth((time - settle) / .4);
+    const origin = mix(trunk + 4 * side, trunk + dir * 3, smooth(rise));
+    x = mix(origin, seatX, across);
+    y = mix(forkY + hook * (1 - hipUp), seatY, across);
+    facing = -dir;
+    standing = rest < .7 ? 1 : 0;
+
+    const hip = [mix(turn ? -3 : 3, 3, hipUp), mix(-4, -6, hipUp) + rest * 3];
+    const shoulder = [mix(turn ? .8 : -.8, -3, chestUp), forkY - y +
+      mix(hook - 9, -6, chestUp) + across * (seatY - forkY) + rest * 2];
+    const planted = (trunk + 2 * side - x) * facing;
+    const stride = traverse * across / 11;
+    const coat = (near, fore) => near ? (fore ? gingerLight : ginger) : gingerDark;
+
+    function step(near, fore) {
+      const joint = fore ? shoulder : hip;
+      const swing = (stride + (near ? 0 : .5) + (fore ? .25 : 0)) % 1;
+      const phase = smooth((swing - .58) / .42);
+      const weight = sin(PI * across);
+      const lifted = 2 * sin(PI * phase) * weight;
+      const footX = (fore ? -2 : 3) + (near ? -.5 : .5) + 10 * (swing - phase - .29) * weight;
+      const t = smooth((rise - (fore ? .13 : .48) - (near ? .14 : 0)) / .36);
+      const u = mix(planted + (near ? 0 : 1), footX, t);
+      const v = mix(forkY - y + (fore ? 0 : hook - 1), -lifted, t) - 2 * sin(PI * t);
+      const knee = [joint[0] + (fore ? .5 : -1), (joint[1] + v) * .5];
+      stroke(joint, knee, coat(near, fore), fore ? 2 : 3);
+      stroke(knee, [u, v], coat(near, fore), 2);
+      stroke([u - 1, v], [u, v], near ? cream : gingerDark);
+    }
+
+    // Follow the hindquarters through the turn so the tail never flips.
+    const angle = turn ? PI - .93 : .93;
+    treeTail(hip, mix(angle, .76, hipUp) + .17 * rest, mix(turn ? -1.05 : 1.05, 1.55, hipUp), seconds);
+    if (rest > .82) {
+      sprite(perched, -6, -6);
+    } else {
+      step(false, true);
+      step(false, false);
+      treeBody(shoulder, hip);
+      step(true, true);
+      step(true, false);
+    }
+
+    const chin = -8 + chestUp + rest;
+    if (turn && rise < .27) {
+      facing = side;
+      head(rise < .14 ? lookingUp : toward, -shoulder[0] - 5, shoulder[1] + chin, seconds);
+    } else {
+      const glance = rest === 1 && seconds % 8.8 > 7.5;
+      const face = turn && rise < .46 ? front : rise < .7 || glance ? toward : profile;
+      head(face, shoulder[0] - 4 - round(chestUp), shoulder[1] + chin, seconds);
+    }
+  }
+
+  // Depth follows the paws on the snow. On the trunk it stays fixed
+  // at that tree's base, so nearer firs can still hide the cat.
+  function depth() {
+    if (!climb) return y;
+    const base = climb.tree.approach[1];
+    const leap = smooth((climb.time - gather) / launchTime);
+    return mix(base, climb.tree.y, leap);
+  }
+
+  if (restore) {
+    const rescale = ([px, py]) => [round(px * w / restore.w), round(py * h / restore.h)];
+    function findSeat(id, seat) {
+      const fir = perches.find(p => p.id === id);
+      return fir && perchAt(fir, ...rescale(seat));
+    }
+    const tree = findSeat(restore.tree, restore.seat);
+    [x, y] = tree?.approach || nearest(...rescale(restore.approach || restore.position));
+    for (const print of restore.prints) stamp(...rescale(print), print[2], print[3]);
+    ({ facing, stride, standing, dx, dy, view, trot, runUp } = restore);
+    if (tree) beginClimb(tree, restore.progress, restore.firstGrip);
+    if (restore.destination) {
+      const goal = findSeat(restore.treeGoal, restore.goalSeat);
+      const point = goal?.approach || nearest(...rescale(restore.destination));
+      moveTo(...point, undefined, restore.running, goal);
+    }
+  } else {
+    for (let i = 1; i < 24; i++) {
+      stamp(x + i * 3 + sin(i * .47) * 5, y + i * 3 + (i % 2) * 1.6);
+    }
+  }
+
+  function save() {
+    const goal = redirect ? redirect[3] : treeGoal;
+    return { w, h, position: position(), facing, stride, standing, dx, dy, view, trot,
+      tree: climb?.tree.id, approach: climb?.tree.approach, progress: climb && climb.time / climb.duration,
+      seat: climb?.tree.click, firstGrip: climb?.spring,
+      treeGoal: goal?.id, goalSeat: goal?.click,
+      running: redirect ? redirect[2] : running,
+      runUp, flight, duration: jump?.duration || 0,
+      prints: prints.slice(), destination: redirect ? redirect.slice(0, 2) : path.length ? path[path.length - 1] : null };
+  }
+
+  function draw(seconds, reducedMotion = false) {
+    still = reducedMotion;
+    advance(seconds, reducedMotion);
+    if (treeGoal && !jump && next >= path.length) beginClimb(treeGoal, still ? 1 : 0);
+    push = running && !jump && path.length - next > 50 && runUp < 12
+      ? smooth((runUp - 6) / 4) : 0;
+    compression = !still && !jump && (push > .24 || seconds - landed < .085) ? 1 : 0;
+    if (!climb) shadow(standing >= .72);
+    tracks(round(seconds * 1000));
+    if (reducedMotion) lookUntil = -Infinity;
+    else spray(seconds, false);
+    if (climb) treePose(reducedMotion ? 0 : seconds);
+    else pose(reducedMotion ? 0 : seconds);
+    if (!reducedMotion) spray(seconds, true);
+  }
+
+  function isClimbing() {
+    return !!climb && (!!redirect || climb.time < climb.duration);
+  }
+
+  return { moveTo, draw, position, save, depth,
+    isClimbing,
+    isWalking: () => climb ? isClimbing()
+      : !!treeGoal || next < path.length || standing > 0,
+    hasTracks: () => prints.length > 0 };
+};
