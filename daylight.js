@@ -95,7 +95,7 @@
     return ((a & 0xff000000) | (u << 16) | (g << 8) | r) >>> 0;
   }
 
-  window.createTahoeLight = function ({ w, shore, lakeHeight, pixels, skyMask, noise, smooth, colors,
+  window.createTahoeLight = function ({ w, shore, lakeHeight, pixels, skyMask, skyRows = 0, noise, smooth, colors,
     white, frost, powder, drift, shade, sky, blue, haze, slate, foothill, pine, ink,
     firShade, firLight, farFir, distantFir, sunlitFir, deep, cobalt, lake, turquoise, shallows, fur }) {
     // Keep material IDs, so a change of light never rebuilds terrain,
@@ -105,6 +105,17 @@
     const id = new Map(tones.map((c, i) => [c, i]));
     const map = new Uint8Array(pixels.length);
     for (let i = 0; i < map.length; i++) map[i] = id.get(pixels[i]);
+    // The window crops the foreground and reveals more sky. Move the
+    // material map once, before shading the peaks and their reflection.
+    if (skyRows) {
+      shore += skyRows;
+      const extended = new Uint8Array(w * shore);
+      extended.fill(1, 0, skyRows * w);
+      extended.set(skyMask, skyRows * w);
+      skyMask = extended;
+      map.copyWithin(skyRows * w, 0);
+      map.fill(id.get(sky), 0, skyRows * w);
+    }
     const firstWater = id.get(deep), lastWater = id.get(shallows);
     const cloudShadow = id.get(drift);
     const reflection = new Float32Array(w * Math.ceil(lakeHeight));
@@ -130,7 +141,7 @@
       const color = (a, b) => colors(blend(a, b, t))[0];
       const band = key => a[key].map((c, i) => color(c, b[key][i]));
       const snow = band('snow'), trees = band('trees'), water = band('water');
-      setText(snow);
+      if (!skyRows) setText(snow);
       const peaks = band('peaks'), skyBand = band('sky'), clouds = band('clouds');
       const [litBlue, litHaze, litSlate, litHill, litPine] = trees;
       const palette = [...snow, ...trees, ...water, blend(snow[0], snow[1], .58), skyBand[0],
@@ -163,7 +174,7 @@
       const radius = max(2, round(shore * .089));
       const sun = smooth((angle + 2.3) / 1.8) * (1 - smooth((angle - 5) / 3));
       const stars = 1 - smooth((angle + 11) / 7);
-      const skyHeight = shore * .59;
+      const skyHeight = skyRows + (shore - skyRows) * .59;
       for (let y = 0; y < shore && daylight < 1; y++) {
         for (let x = 0; x < w; x++) {
           const p = y * w + x, material = map[p];
@@ -231,6 +242,7 @@
           }
         }
       }
+      return { morning, warm, dark, daylight, sunlight: smooth((angle + 2.3) / 4) };
     }
 
     function setText(snow) {

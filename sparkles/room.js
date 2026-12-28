@@ -1,3 +1,12 @@
+// The window is the only clock. Repaint the cedar when the sun moves,
+// leaving the cat's route and the positions of the photos alone.
+let roomLight = { daylight: 1, sunlight: 1, dark: 0, warm: 0, morning: false };
+document.getElementById('landscape').addEventListener('tahoelight', event => {
+  roomLight = event.detail;
+  const bookcase = document.querySelector('.bookcase.painted');
+  if (bookcase) window.drawRoom(document.getElementById('room'), bookcase);
+});
+
 // Like the lake on the home page, the room is painted in whole two-pixel
 // units. The titles and authors are set separately in HTML.
 window.drawRoom = function drawRoom(canvas, bookcase) {
@@ -15,6 +24,14 @@ window.drawRoom = function drawRoom(canvas, bookcase) {
   const sill = baseline(nap);
   const ground = top + round(bookcase.offsetHeight / 2) + 51;
   const line = '#61352b';
+  const { daylight, sunlight, dark, warm, morning } = roomLight;
+  const dim = .16 * (1 - daylight) + .65 * dark;
+  const tint = (rgb, a) => rgb + round(255 * a).toString(16).padStart(2, '0');
+  const wallSun = tint('#fff4cf', sunlight * 66 / 255);
+  const floorSun = tint('#ffe298', sunlight * 105 / 255);
+  document.body.style.setProperty('--photo-light', 1 - .29 * dim);
+  document.body.style.setProperty('--cat-light', 1 - .13 * dim);
+  document.body.classList.toggle('low-light', dim > .46);
   let seed = 35719;
   function rand(n) {
     seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
@@ -77,7 +94,7 @@ window.drawRoom = function drawRoom(canvas, bookcase) {
       const edge = round(w * .75 + .65 * y);
       rect(edge, y, w, 1, '#662c3820');
       rect(edge + 3, y, w, 1, '#94618914');
-      sun(y, '#fff4cf42');
+      sun(y, wallSun);
       if (y > ground * .63) rect(0,y,w,1,'#822d2915');
     }
     rect(0, ground - 20, w, 20, '#bb7962');
@@ -114,7 +131,28 @@ window.drawRoom = function drawRoom(canvas, bookcase) {
       rect(0, y + 1, w, 1, '#f1b882');
       y += depth;
     }
-    for (let y = ground; y < h; y++) sun(y, '#ffe29869');
+    for (let y = ground; y < h; y++) sun(y, floorSun);
+  }
+
+  // As the direct sun recedes, keep pools of amber light along the
+  // side walls and a cooler patch underneath the window.
+  function lightWood() {
+    if (daylight === 1) return;
+    rect(0, 0, w, h, tint('#292342', dim));
+    if (warm) rect(0, 0, w, h, tint(morning ? '#ffbbb1' : '#ff863a', .22 * warm));
+    if (!dark) return;
+    const radius = max(110, min(w * .39, 300));
+    for (const x of [0, w]) {
+      const lamp = ctx.createRadialGradient(x, sill, 0, x, sill, radius);
+      lamp.addColorStop(0, tint('#ffb557', .48 * dark));
+      lamp.addColorStop(.56, tint('#ed7c36', .23 * dark));
+      lamp.addColorStop(1, '#ed7c3600');
+      rect(0, 0, w, h, lamp);
+    }
+    const pool = ctx.createRadialGradient(w / 2, sill, 0, w / 2, sill, width * .62);
+    pool.addColorStop(0, tint('#94b4ef', .29 * dark));
+    pool.addColorStop(1, '#94b4ef00');
+    rect(0, sill, w, ground - sill, pool);
   }
 
   // Light along the top lip, shadow under the molding and streaks of grain.
@@ -192,8 +230,13 @@ window.drawRoom = function drawRoom(canvas, bookcase) {
   }
 
   room();
+  lightWood();
   windowFrame();
   ledges();
+  // Darken the wood while keeping the view through the glass clear.
+  ctx.globalCompositeOperation = 'source-atop';
+  rect(0, 0, w, h, tint('#291631', .27 * dim));
+  ctx.globalCompositeOperation = 'source-over';
   window.drawBindings(ctx, bookcase, baseline);
 
   return { baseline, ground };

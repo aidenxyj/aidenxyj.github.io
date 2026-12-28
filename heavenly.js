@@ -1044,8 +1044,9 @@
       treeBase = null;
     }
 
-    const light = !windowView && window.createTahoeLight?.({
-      w, shore, lakeHeight, pixels, skyMask, noise, smooth, colors,
+    const skyRows = windowView ? 18 : 0;
+    const light = window.createTahoeLight?.({
+      w, shore, lakeHeight, pixels, skyMask, skyRows, noise, smooth, colors,
       white, frost, powder, drift, shade, sky, blue, haze, slate, foothill, pine, ink,
       firShade, firLight, farFir, distantFir, sunlitFir, deep, cobalt, lake, turquoise, shallows,
       fur: [ginger, gingerDark, gingerLight, cream, ivory, innerEar, nose, eye, russet, furShadow, skiRed, skiLight]
@@ -1191,9 +1192,10 @@
     if (windowView) {
       // Leave sky above the peaks in the wide window. Move the reflected
       // highlights with the lake, then let snow cross the whole view.
-      const skyRows = 18;
-      background.copyWithin(w * skyRows, 0);
-      background.fill(sky, 0, w * skyRows);
+      if (!light) {
+        background.copyWithin(w * skyRows, 0);
+        background.fill(sky, 0, w * skyRows);
+      }
       for (const p of shimmer) p.y += skyRows;
       for (const r of glints) r.y += skyRows;
     }
@@ -1225,7 +1227,8 @@
     }
 
     function draw(seconds) {
-      if (light) light.update(background, Date.now());
+      const change = light && light.update(background, Date.now());
+      if (windowView && change) canvas.dispatchEvent(new CustomEvent('tahoelight', { detail: change }));
       pixels.set(background);
       const wind = still.matches ? 0 : seconds * 1.25;
       const reflected = light ? light.reflected : drift;
@@ -1278,7 +1281,7 @@
     if (!still.matches || scene.cat?.hasTracks()) {
       const delay = scene.cat?.isClimbing() ? 16 : scene.cat?.isWalking() ? 33 : still.matches ? 250 : 50;
       timer = setTimeout(animate, delay);
-    } else if (!windowView) {
+    } else if (window.createTahoeLight) {
       timer = setTimeout(animate, 10000);
     }
   }

@@ -41,6 +41,7 @@ body {
   height: 112px;
   pointer-events: none;
   image-rendering: pixelated;
+  filter: brightness(var(--cat-light, 1));
 }
 .shelf { cursor: pointer; }
 #landscape {
@@ -70,6 +71,8 @@ body {
 }
 .back:hover svg { transform: translateX(-2px); }
 .back:focus-visible { outline: 2px solid #482b24; }
+.low-light .back svg { color: #ffdda0; filter: drop-shadow(0 2px #251d32); }
+.low-light .back:focus-visible { outline-color: #ffdda0; }
 .shelf {
   list-style: none;
   display: grid;
@@ -199,6 +202,7 @@ body {
   pointer-events: none;
 }
 .wallart {
+  filter: brightness(var(--photo-light, 1));
   grid-column: 1;
   grid-row: var(--row);
   position: relative;
@@ -268,7 +272,11 @@ body {
 }
 @media (max-width: 655px) {
   body { --width: min(436px, 100vw - 48px); --view: clamp(356px, 47svh, 425px); }
-  #landscape { object-fit: cover; object-position: 59% top; }
+  /* Frame both passes where the sun meets the ridge on narrow screens. */
+  #landscape {
+    width: calc(var(--width) * 1.46);
+    transform: translateX(-53%);
+  }
   .shelf {
     grid-template-areas: "a nap nap" "tall tall d" "b low c";
     grid-template-columns: 1fr auto 1fr;
