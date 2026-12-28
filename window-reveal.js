@@ -71,6 +71,51 @@ function put(out,p,src,a,dst,b,stride,t) {
   out[p+stride+1] = mix(src[a+stride+1],dst[b+stride+1],t);
 }
 
+// Mask at the painting's pixel size, then let the browser move the whole
+// room at screen resolution. This keeps adjacent boards and picture frames
+// locked together even when the camera travels less than a pixel per frame.
+function roomLayers(ctx, shot, ready, bound) {
+  const { width, height } = shot.wood;
+  function surface(w, h) {
+    const canvas = document.createElement('canvas');
+    canvas.width = w;
+    canvas.height = h;
+    return canvas.getContext('2d', { willReadFrequently: true });
+  }
+  const layer = surface(width,height), mask = surface(width/2,height/2);
+  const opacity = mask.createImageData(width/2,height/2);
+  const alpha = new Uint32Array(opacity.data.buffer);
+  layer.imageSmoothingEnabled = false;
+
+  function masked(art, timing, time, span) {
+    for (let i = 0; i < alpha.length; i++) {
+      const f = clamp((time-timing[i])/span + .5);
+      alpha[i] = (255*f*f*(3-2*f)) << 24;
+    }
+    mask.putImageData(opacity,0,0);
+    layer.globalCompositeOperation = 'copy';
+    layer.drawImage(art,0,0);
+    layer.globalCompositeOperation = 'destination-in';
+    layer.drawImage(mask.canvas,0,0,width,height);
+    return layer.canvas;
+  }
+
+  return (time, dx, dy, scale) => {
+    if (time < .10) return;
+    ctx.save();
+    ctx.setTransform(scale,0,0,scale,2*dx,2*dy);
+    ctx.imageSmoothingEnabled = true;
+    if (time < .74) {
+      const walls = time < .61 ? masked(shot.shelves,ready,time,.16) : shot.shelves;
+      ctx.drawImage(walls,0,0);
+      if (time > .41) ctx.drawImage(masked(shot.wood,bound,time,.1),0,0);
+    } else {
+      ctx.drawImage(shot.wood,0,0);
+    }
+    ctx.restore();
+  };
+}
+
 export function windowReveal(ctx, outsideShot, roomShot, drawCat, reverse) {
   const outside = separate(outsideShot), inside = separate(roomShot);
   const { width: stride, height } = outside.image;
@@ -82,13 +127,13 @@ export function windowReveal(ctx, outsideShot, roomShot, drawCat, reverse) {
   const startScale = 1.12 * max(w / (right - left), h / (bottom - top), 1);
   const binding = new Uint8Array(w*h);
   const ready = new Float32Array(w*h);
-  const bound = new Float32Array(w*h);
+  const bound = new Float32Array(w*h).fill(1);
   const pines = new Set(outside.pines);
   const branches = [[], []], snow = [[], []], timber = [[], []], boards = [[], []];
   const index = (x, y) => 2 * (x + y * stride);
   const xOf = a => (a % stride) >> 1;
   const yOf = a => floor(a / (2 * stride));
-  const { base, type, wood, vista, view, lake } = inside;
+  const { type, wood, vista, view, lake } = inside;
   const groups = inside.books;
   // The paint pass already knows the exact tilt of every book. Compare
   // against the bare shelf so even narrow spaces between books stay open.
@@ -105,13 +150,13 @@ export function windowReveal(ctx, outsideShot, roomShot, drawCat, reverse) {
     }
   });
 
-  // The sill grows from its ends, then each upright follows the grain.
-  // Bindings build up from the ledge, leaving the lettering for last.
+  // A continuous wave travels up from the sill. Neighbouring wood pixels
+  // share the same timing, with just a little variation along the grain.
   for (let y = 0; y < h; y++) {
     for (let x = 0; x < w; x++) {
       const i = x + y*w, a = index(x, y), side = +(x >= w/2);
       const jitter = grain(i);
-      const lateral = abs(x - cx) / (right - left);
+      const lateral = clamp(2*abs(x - cx) / (right - left));
       if (y >= outside.lake.bottom - 1 && pines.has(outside.vista[a]) && jitter < .42) {
         branches[side].push(a);
       } else if (y > outside.lake.bottom + .08*h && jitter < .058) {
@@ -120,20 +165,20 @@ export function windowReveal(ctx, outsideShot, roomShot, drawCat, reverse) {
       const spine = groups[binding[i]-1];
       if (spine) {
         const up = clamp((spine.bottom - y) / (spine.bottom - spine.top));
-        bound[i] = .495 + .16*up + .035*grain(binding[i]) + .023*jitter;
+        bound[i] = .475 + .165*up + .028*grain(binding[i]) + .008*jitter;
       }
-      if ((wood[a] >>> 24) < 128) continue;
+      if (!(wood[a] >>> 24)) continue;
       const shelf = y >= bottom - 1 && y < bottom + 15 && x >= left-14 && x < right+14;
       const rail = y >= top-9 && y <= top+2 && x >= left-3 && x < right+3;
       const post = y > top && y < bottom && x >= left && x < right;
+      const up = clamp((bottom-y)/(bottom-top));
+      const inset = 1-lateral;
       if (rail || shelf || post) {
-        ready[i] = (rail ? .42 + .16 * (1 - 2*lateral)
-          : shelf ? .24 + .15 * (1 - 2*lateral) : .27 + .22 * (bottom-y)/(bottom-top))
-          + .045*jitter;
+        ready[i] = .245 + .16*up + (.085+.025*up)*inset + .008*jitter;
         if (jitter < .085) timber[side].push(a);
       } else {
-        const edge = min(x/w, 1-x/w, y/h, 1-y/h);
-        ready[i] = .15 + .42 * edge + .065*jitter + .03*grain(floor(y/3));
+        const gap = max(0,top-y,y-bottom,left-x,x-right);
+        ready[i] = .245 + .16*up + .085*inset - .065*clamp(gap/36) + .006*jitter;
         if (jitter < .013) boards[side].push(a);
       }
     }
@@ -171,6 +216,7 @@ export function windowReveal(ctx, outsideShot, roomShot, drawCat, reverse) {
     lines.at(-1).pixels.push(a);
   }
   const ink = [];
+  const arrival = new Float32Array(w*h);
   for (const [i,line] of lines.entries()) {
     const dots = line.pixels.sort(byColumn);
     const start = clamp((line.start-outside.read.top)/h);
@@ -184,12 +230,18 @@ export function windowReveal(ctx, outsideShot, roomShot, drawCat, reverse) {
       const guideX = lerp(w * (.13 + .74*q), x, .26);
       const guideY = lerp((line.start+line.last)/2, h * (.43 + .072*sin(2*PI*q+.2)), .68)
         + .48*(y-(line.start+line.last)/2) - .022*h*sin(k*PI);
-      ink.push({ a,b,x,y,u,v,guideX,guideY,
-        start: .015 + .15*start + .07*k, end:.78+.105*k+.017*(i%3) });
+      const end = .78+.105*k+.017*(i%3);
+      arrival[v*w+u] = end;
+      ink.push({ a,b,x,y,u,v,guideX,guideY,start: .015 + .15*start + .07*k, end });
     }
   }
 
-  const homeX = new Int32Array(w), paneX = new Int32Array(w), roomX = new Int32Array(w);
+  const homeX = new Int32Array(w), paneX = new Int32Array(w);
+  const drawRoom = roomLayers(ctx,roomShot,ready,bound);
+  const sheet = document.createElement('canvas');
+  sheet.width = stride;
+  sheet.height = height;
+  const letters = sheet.getContext('2d');
   const oldLake = outside.lake;
   const cropLeft = max(0,view.left), cropRight = min(w,view.right);
   const depth = l => l.bottom - l.top;
@@ -205,14 +257,26 @@ export function windowReveal(ctx, outsideShot, roomShot, drawCat, reverse) {
   const final = landmarks(lake,min(h,view.bottom));
   ctx.imageSmoothingEnabled = false;
 
-  return time => {
-    if (time === 0 || time === 1) {
-      ctx.putImageData(time ? inside.image : outside.image, 0, 0);
+  function printStroke(a, t) {
+    put(pixels,a,inside.base,a,type,a,stride,256*t|0);
+  }
+  function settled(i, time) {
+    const end = arrival[i] || .9;
+    return ease(end-.1,end,time);
+  }
+
+  function scenery(time, pull, dx, dy, scale) {
+    if (pull === 1) {
+      // Once the camera stops, only the last title strokes are changing.
+      // Use the exact final subpixels along the glass and the sill.
+      pixels.set(type);
+      for (const a of titles) {
+        const t = settled(yOf(a)*w+xOf(a),time);
+        if (t < 1) printStroke(a,t);
+      }
+      ctx.putImageData(frame,0,0);
       return;
     }
-    const pull = ease(.025,.87,time);
-    const scale = lerp(startScale,1,pull);
-    const dx = lerp(w/2,cx,pull) - cx*scale, dy = lerp(h/2,cy,pull) - cy*scale;
     const glassLeft = min(lerp(0,cropLeft,pull), max(0,dx + left*scale));
     const glassRight = max(lerp(w,cropRight,pull), min(w,dx + right*scale));
     const bounds = horizon.map((v,i) => lerp(v,final[i],pull));
@@ -220,14 +284,11 @@ export function windowReveal(ctx, outsideShot, roomShot, drawCat, reverse) {
     // stays in perspective even while the entire frame is still offscreen.
     bounds[4] = lerp(min(h,dy+scale*bottom),final[4],ease(.7,.87,time));
     for (let x = 0; x < w; x++) {
-      const u = (x+.5-glassLeft) / (glassRight-glassLeft);
+      const u = clamp((x+.5-glassLeft) / (glassRight-glassLeft));
       homeX[x] = 2 * max(0,min(w-1,floor(u*w)));
       paneX[x] = 2 * max(0,min(w-1,floor(lerp(cropLeft,cropRight,u))));
-      roomX[x] = max(0,min(w-1,floor((x+.5-dx)/scale)));
     }
-    const print = ease(.82,.94,time), arrow = ease(.76,.84,time);
     for (let y = 0; y < h; y++) {
-      const v = max(0,min(h-1,floor((y+.5-dy)/scale)));
       // Match both banks, the snow line and the sky above the mountain
       // passes. The foreground falls away faster than the distant ridge.
       const band = y < bounds[1] ? 0 : y < bounds[2] ? 1 : y < bounds[3] ? 2 : 3;
@@ -244,26 +305,8 @@ export function windowReveal(ctx, outsideShot, roomShot, drawCat, reverse) {
       const cut = 256*reveal | 0;
       const row = 2 * stride * y;
       for (let x = 0; x < w; x++) {
-        const u = roomX[x], i = v*w+u;
-        const p = row + 2*x, b = index(u,v);
-        const alpha = wood[b] >>> 24;
-        if (pull === 1 || (bound[i] && time >= bound[i])) {
-          const label = binding[i] ? print : arrow;
-          if (label === 1) {
-            pixels[p] = type[b];
-            pixels[p+1] = type[b+1];
-            pixels[p+stride] = type[b+stride];
-            pixels[p+stride+1] = type[b+stride+1];
-          } else put(pixels,p,base,b,type,b,stride,256*label|0);
-        } else if (alpha >= 128 && time >= ready[i]) {
-          put(pixels,p,wood,b,binding[i] ? wood : type,b,stride,256*arrow|0);
-        } else {
-          const a = homeY + homeX[x], c = paneY + paneX[x];
-          put(pixels,p,outside.vista,a,vista,c,stride,cut);
-          if (alpha > 0 && alpha < 128 && time > .64 && !binding[i]) {
-            put(pixels,p,pixels,p,base,b,stride,256*ease(.64,.86,time)|0);
-          }
-        }
+        const a = homeY + homeX[x], c = paneY + paneX[x];
+        put(pixels,row+2*x,outside.vista,a,vista,c,stride,cut);
       }
     }
 
@@ -275,19 +318,52 @@ export function windowReveal(ctx, outsideShot, roomShot, drawCat, reverse) {
       const y = round(lerp(r.y,dy+scale*r.v,f) - r.lift*arc);
       if (x < 0 || x >= w || y < 0 || y >= h) continue;
       const p = index(x,y);
-      const weight = .22 + .78*ease(.66,1,f);
+      const weight = .42*ease(0,.33,f)*(1-ease(.72,1,f));
       const tint = 256*f | 0;
       const amount = 256*weight | 0;
       pixels[p] = pixels[p+1] = pixels[p+stride] = pixels[p+stride+1] =
         mix(pixels[p],mix(outside.vista[r.a],wood[r.b],tint),amount);
     }
+    ctx.putImageData(frame,0,0);
+    drawRoom(time, dx, dy, scale);
+  }
+
+  return time => {
+    if (time === 0 || time === 1) {
+      ctx.putImageData(time ? inside.image : outside.image, 0, 0);
+      return;
+    }
+    const pull = ease(.025,.87,time);
+    // Ease the camera's distance. The walls enter earlier and decelerate
+    // together as the camera settles in front of the bookcase.
+    const scale = 1/lerp(1/startScale,1,pull);
+    const travel = pull*scale;
+    const dx = lerp(w/2,cx,travel) - cx*scale, dy = lerp(h/2,cy,travel) - cy*scale;
+    scenery(time, pull, dx, dy, scale);
+
+    // Keep the lettering above the moving boards. The print and the back
+    // arrow inherit the same camera transform as their painted surfaces.
+    pixels.fill(0);
+    if (time > .68 && pull < 1) {
+      const arrow = ease(.76,.84,time);
+      for (const a of inside.ink) {
+        const i = yOf(a)*w+xOf(a);
+        const t = binding[i] ? settled(i,time) : arrow;
+        if (t) printStroke(a,t);
+      }
+      letters.putImageData(frame,0,0);
+      ctx.imageSmoothingEnabled = true;
+      ctx.drawImage(sheet,2*dx,2*dy,scale*stride,scale*height);
+      ctx.imageSmoothingEnabled = false;
+      pixels.fill(0);
+    }
     for (const r of ink) {
-      if (time >= r.end && print === 1) continue;
-      const a = ease(r.start,.47,time), b = ease(.34+.095*(r.end-.78)/.14,r.end,time);
-      const x = round(lerp(lerp(r.x,r.guideX,a), dx+scale*r.u,b));
-      const y = round(lerp(lerp(r.y,r.guideY,a), dy+scale*r.v,b));
-      if (x < 0 || x >= w || y < 0 || y >= h) continue;
-      const p = index(x,y);
+      if (time >= r.end) continue;
+      const a = ease(r.start,.47,time), b = ease(.34+.095*(r.end-.78)/.14,r.end-.04,time);
+      const x = round(2*lerp(lerp(r.x,r.guideX,a), dx+scale*r.u,b));
+      const y = round(2*lerp(lerp(r.y,r.guideY,a), dy+scale*r.v,b));
+      if (x < 0 || x >= stride-1 || y < 0 || y >= height-1) continue;
+      const p = y*stride+x;
       put(pixels,p,outside.type,r.a,type,r.b,stride,256*b|0);
       const gold = 256*ease(.08,.74,a)*(1-ease(.15,.97,b))|0;
       if (gold) {
@@ -297,8 +373,18 @@ export function windowReveal(ctx, outsideShot, roomShot, drawCat, reverse) {
         pixels[p+stride] = mix(pixels[p+stride],color,gold);
         pixels[p+stride+1] = mix(pixels[p+stride+1],color,gold);
       }
+      // Pass the color to its stationary stroke on the spine before the
+      // moving sample can jitter against the fine lines of the title.
+      if (time > r.end-.1) {
+        const mask = 0xffffff | ((255*(1-ease(r.end-.1,r.end,time))) << 24);
+        pixels[p] &= mask;
+        pixels[p+1] &= mask;
+        pixels[p+stride] &= mask;
+        pixels[p+stride+1] &= mask;
+      }
     }
-    ctx.putImageData(frame,0,0);
+    letters.putImageData(frame,0,0);
+    ctx.drawImage(sheet,0,0);
     carryCat(ctx,outside,inside,time,drawCat,reverse);
   };
 }
