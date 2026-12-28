@@ -3,50 +3,68 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Aiden Jeong</title>
+  <title>Sparkles</title>
+  <link rel="preload" href="shelf-pixel.ttf" as="font" type="font/ttf" crossorigin>
   <link rel="stylesheet" href="../style.css">
   <link rel="stylesheet" href="shelf.css">
+  <script src="../cat.js" defer></script>
+  <script src="../heavenly.js" defer></script>
+  <script src="room.js" defer></script>
+  <script src="bindings.js" defer></script>
+  <script src="sill-cat.js" defer></script>
   <script src="shelf.js" defer></script>
 </head>
 <body>
-  <div class="container case-page">
-    <!-- Bookcase: 3 shelves; everything sits on them in order.
-         Standing book:  <li class="book"><i>Title</i> <small>Author</small></li>
-         Lying flat under a line of text: <span class="flat"><i>Title</i> <small>Author</small></span>
-         (inside that line's <span class="pile">, top book first).
-         shelf.js fills leftover space with blank books. -->
-    <div class="bookcase">
-      <ul class="shelf" data-layers="3">
-        <li class="card"><h1>aiden jeong</h1><span class="pile"><span class="flat"><i>Swann's Way</i> <small>Marcel Proust</small></span><span class="flat"><i>Nine Stories</i> <small>J. D. Salinger</small></span><span class="flat"><i>Guns, Germs, and Steel</i> <small>Jared Diamond</small></span><span class="flat"><i>Atlas Shrugged</i> <small>Ayn Rand</small></span></span></li>
-        <li class="book"><i>The Book of Laughter and Forgetting</i> <small>Milan Kundera</small></li>
-        <li class="book"><i>The Unbearable Lightness of Being</i> <small>Milan Kundera</small></li>
-        <li class="fill" aria-hidden="true"></li>
-        <li class="card" style="min-width:165px"><span>mts at <a href="https://interact.inc">interact</a>, ml at <a href="https://hazyresearch.stanford.edu/">hazy</a>, undergrad at stanford</span><span class="pile"><span class="flat"><i>Gleanings</i> <small>Neal Shusterman</small></span><span class="flat"><i>Everything is Tuberculosis</i> <small>John Green</small></span></span></li>
-        <li class="book"><i>Xenocide</i> <small>Orson Scott Card</small></li>
-        <li class="book"><i>Speaker for the Dead</i> <small>Orson Scott Card</small></li>
-        <li class="fill" aria-hidden="true"></li>
-        <li class="card" style="min-width:170px"><span>i read, <a href="https://almostsunrise.substack.com/">write</a>, study math</span><span class="pile"><span class="flat"><i>The Emperor of Gladness</i> <small>Ocean Vuong</small></span><span class="flat"><i>The Vegetarian</i> <small>Han Kang</small></span></span></li>
-        <li class="book"><i>Mathematics for Human Flourishing</i> <small>Francis Su</small></li>
-        <li class="book"><i>All the Light We Cannot See</i> <small>Anthony Doerr</small></li>
-        <li class="fill" aria-hidden="true"></li>
-        <li class="card" style="min-width:180px"><span>wish i could spend more time chasing sunsets, staring at campfires, looking at stars, standing under warm showers</span><span class="pile"><span class="flat"><i>The Great Gatsby</i> <small>F. Scott Fitzgerald</small></span><span class="flat"><i>Pride and Prejudice</i> <small>Jane Austen</small></span></span></li>
-        <li class="book"><i>When Breath Becomes Air</i> <small>Paul Kalanithi</small></li>
-        <li class="book"><i>The Emperor's Soul</i> <small>Brandon Sanderson</small></li>
-        <li class="fill" aria-hidden="true"></li>
-        <li class="card" style="min-width:200px"><span>previously: <a href="https://math.mit.edu/research/highschool/primes/materials/2025/Jeong.pdf">mit primes-usa</a>, sparc, ross ohio</span><span class="pile"><span class="flat"><i>Franny and Zooey</i> <small>J. D. Salinger</small></span><span class="flat"><i>Silent Spring</i> <small>Rachel Carson</small></span></span></li>
-        <li class="book"><i>The Remains of the Day</i> <small>Kazuo Ishiguro</small></li>
-        <li class="book"><i>The Buried Giant</i> <small>Kazuo Ishiguro</small></li>
-        <li class="fill" aria-hidden="true"></li>
-        <li class="book"><a href="https://curius.app/aiden-jeong">curius</a></li>
-        <li class="book"><a href="mailto:aidenj7788@gmail.com">email</a></li>
-        <li class="book"><a href="https://www.instagram.com/aidenxyj/">insta</a></li>
-        <li class="book"><a href="https://github.com/aidenxyj">git</a></li>
-        <li class="book"><a href="https://x.com/aidenxyj">twitter</a></li>
-        <li class="book"><a href="https://www.linkedin.com/in/aiden-jeong-6117ab278/">linkedin</a></li>
-        <li class="book"><a href="https://www.goodreads.com/user/show/189423695-aiden-jeong">goodreads</a></li>
-        <li class="fill" aria-hidden="true"></li>
-      </ul>
-    </div>
-  </div>
+  <canvas id="landscape" data-window width="500" height="295" aria-hidden="true"></canvas>
+  <canvas id="room" aria-hidden="true"></canvas>
+  <a class="back" href="../" aria-label="Back to home">
+    <svg width="24" height="20" viewBox="0 0 12 10" fill="currentColor" aria-hidden="true">
+      <path d="M4 0h2v1H5v1H4v1H3v1h9v2H3v1h1v1h1v1h1v1H4V9H3V8H2V7H1V6H0V4H1V3H2V2H3V1H4Z"/>
+    </svg>
+  </a>
+  <main class="bookcase" aria-label="Sparkles">
+    <ul class="shelf">
+      <li class="pair first">
+        <span class="book mist paper" data-stamp="peaks"><i>The Book of Laughter and Forgetting</i> <small>Milan Kundera</small></span>
+        <span class="book clay gilt" data-pages="left"><i>The Unbearable Lightness of Being</i> <small>Milan Kundera</small></span>
+      </li>
+      <li class="pair second">
+        <span class="book slate" data-stamp="star"><i>Xenocide</i> <small>Orson Scott Card</small></span>
+        <span class="book ink paper"><i>Speaker for the Dead</i> <small>Orson Scott Card</small></span>
+      </li>
+      <li class="pile nap">
+        <span class="flat navy gilt"><i>Atlas Shrugged</i> <small>Ayn Rand</small></span>
+        <span class="flat linen paper"><i>Nine Stories</i> <small>J. D. Salinger</small></span>
+        <span class="flat rust paper"><i>The Vegetarian</i> <small>Han Kang</small></span>
+        <span class="flat sea" data-pages="left"><i>Swann's Way</i> <small>Marcel Proust</small></span>
+        <span class="flat wine gilt"><i>Pride and Prejudice</i> <small>Jane Austen</small></span>
+      </li>
+      <li class="pile low">
+        <span class="flat ink" data-stamp="star"><i>Gleanings</i> <small>Neal Shusterman</small></span>
+        <span class="flat sage paper" data-pages="right"><i>Silent Spring</i> <small>Rachel Carson</small></span>
+        <span class="flat clay paper"><i>Franny and Zooey</i> <small>J. D. Salinger</small></span>
+      </li>
+      <li class="pile tall">
+        <span class="flat honey gilt"><i>The Great Gatsby</i> <small>F. Scott Fitzgerald</small></span>
+        <span class="flat linen paper"><i>Everything is Tuberculosis</i> <small>John Green</small></span>
+        <span class="flat olive" data-pages="right"><i>Guns, Germs, and Steel</i> <small>Jared Diamond</small></span>
+        <span class="flat lake paper"><i>The Emperor of Gladness</i> <small>Ocean Vuong</small></span>
+        <span class="flat linen paper"><i>When Breath Becomes Air</i> <small>Paul Kalanithi</small></span>
+        <span class="flat sea gilt ribbon"><i>All the Light We Cannot See</i> <small>Anthony Doerr</small></span>
+      </li>
+      <li class="pair third">
+        <span class="book clay"><i>Mathematics for Human Flourishing</i> <small>Francis Su</small></span>
+        <span class="book navy gilt" data-pages="left"><i>The Remains of the Day</i> <small>Kazuo Ishiguro</small></span>
+      </li>
+      <li class="pair fourth">
+        <span class="book sage" data-stamp="pine"><i>The Buried Giant</i> <small>Kazuo Ishiguro</small></span>
+        <span class="book plum" data-stamp="star"><i>The Emperor's Soul</i> <small>Brandon Sanderson</small></span>
+      </li>
+    </ul>
+    <div class="gallery"></div>
+  </main>
+  <button id="sill-cat" type="button" aria-label="Move the cat to another spot">
+    <canvas width="40" height="28" aria-hidden="true"></canvas>
+  </button>
 </body>
 </html>

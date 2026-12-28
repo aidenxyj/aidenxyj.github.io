@@ -4,6 +4,7 @@
   const ctx = canvas.getContext('2d');
   if (!ctx) return;
 
+  const windowView = canvas.hasAttribute('data-window');
   const still = matchMedia('(prefers-reduced-motion: reduce)');
   const { ceil, floor, max, min, round, sin } = Math;
   const clamp = (x, lo, hi) => max(lo, min(x, hi));
@@ -370,11 +371,15 @@
     const scale = max(2, ceil(Math.sqrt(rect.width * rect.height / 1000000)));
     const w = canvas.width = ceil(rect.width / scale);
     const h = canvas.height = ceil(rect.height / scale);
-    const frame = ctx.createImageData(w, h);
-    const pixels = new Uint32Array(frame.data.buffer);
     const top = (title.top - rect.top) * h / rect.height;
     const bottom = (links.bottom - rect.top) * h / rect.height;
     const margin = (title.left - rect.left) * w / rect.width;
+    return render(w, h, top, bottom, margin, rect, restore);
+  }
+
+  function render(w, h, top, bottom, margin, rect, restore) {
+    const frame = ctx.createImageData(w, h);
+    const pixels = new Uint32Array(frame.data.buffer);
     // Fit the whole lake and both banks above the start of the bio.
     const shore = round(top * .337);
     const lakeHeight = top * .308;
@@ -427,6 +432,7 @@
     }
 
     // Long horizontal breaks in a winter sky.
+    const skyMask = new Uint8Array(w * shore).fill(1);
     pixels.fill(sky);
     for (let y = 0; y < shore; y++) {
       for (let x = 0; x < w; x++) {
@@ -442,7 +448,10 @@
         const base = y + round(rolling(i / 23, y) * height * .36);
         const upper = round(base - thickness * (.32 + .78 * crest));
         for (let j = upper; j <= base; j++) {
-          dot(cx + i, j, j === base && j > upper ? drift : j < base - thickness * .34 ? white : frost);
+          const underside = j === base && j > upper;
+          const x = round(cx + i);
+          if (underside && x >= 0 && x < w) skyMask[j * w + x] = 2;
+          dot(x, j, underside ? drift : j < base - thickness * .34 ? white : frost);
         }
         if (rand() < .055) stripe(cx + i, base + 2 + rand() * 2, rand() * 11, frost);
       }
@@ -535,6 +544,7 @@
           + (rolling(x / 12 - y * .1, 17) - .5) * 1.65;
         const row = clamp(round(y + edge * min(1, sy)), 0, shore - 1);
         pixels[j] = peaks[row * w + x];
+        if (row >= skyline[x]) skyMask[j] = 0;
         if (y > bank + (n - .5) * 3) {
           const spur = rolling(x / 12 + y * .23, 12) + .22 * n;
           pixels[j] = spur < .29 && y < bank + relief * .13 ? blue : haze;
@@ -1034,76 +1044,13 @@
       treeBase = null;
     }
 
-    // Keep even a leaping cat clear of the much smaller valley trees.
-    // Snow at the bend is still clickable, resolving to the nearest point
-    // on the foreground side of the crest.
-    const foreground = crest.map(y => max(y + 30, round(top + min(18, top * .07))));
-    for (let x = 0; x < w; x++) {
-      while (crest[x] > top * .73) {
-        const y = crest[x] - 1;
-        const color = pixels[y * w + x];
-        if (opening(x, y) < 0 || (color !== frost && color !== drift && color !== shade)) break;
-        crest[x] = y;
-      }
-    }
-    const field = snowfield(w, h, crest, trees, depth, owners, foreground);
-    const farY = max(...foreground);
-    // Connect the open run to the very same winding gap used to draw
-    // the forest. Sample by distance so the cat doesn't race round bends.
-    const gate = field.nearest(round(w / 2), farY);
-    const lakeTrail = [gate];
-    // The stand is several trees deep. Once a bough obscures a row,
-    // gaps between the trunks farther left don't reveal the trail again.
-    for (let i = w - 2; i >= 0; i--) trailCover[i] = min(trailCover[i], trailCover[i + 1]);
-    const radius = top * .04;
-    let behindTrees;
-    let [px, py] = gate;
-    trail: for (let i = 1; i <= 160; i++) {
-      const row = mix(gate[1], top * .65, i / 160);
-      const t = (row / top - .583) / .34;
-      const x = mix(gate[0], w * trailCenter(t), smooth((1.05 - t) / .27));
-      // Perspective flattens the far traverse as it turns behind the firs.
-      const y = row >= bendY + radius ? row : bendY + radius * Math.exp((row - bendY) / radius - 1);
-      const distance = Math.hypot(x - px, (y - py) * 1.6);
-      const steps = floor(distance * 2);
-      for (let j = 0; j < steps; j++) {
-        px += (x - px) / (distance * 2 - j);
-        py += (y - py) / (distance * 2 - j);
-        if (t < .5 && trailCover[round(px)] <= py) behindTrees ??= px;
-        if (behindTrees !== undefined && px < behindTrees - 6) break trail;
-        lakeTrail.push([px, py]);
-      }
-    }
-    field.distant = (x, y) => y >= skyline[x] && y <= min(waterline(x), ridge(x));
-    field.nearby = (x, y) => y > min(waterline(x), ridge(x)) && y < h;
-    const trunks = new Map(trees.map(tree => [tree.id, tree.x]));
-    const [startX, startY] = field.nearest(round(w * .59), round(bottom + (h - bottom) * .6));
-    // Leave room for both tips, including after a resize or a drop near a
-    // tree. A planted pair should never compete with a link for a click.
-    const anchors = Array.from(document.querySelectorAll('.home a'), link => {
-      const box = link.getBoundingClientRect();
-      return [(box.left - rect.left) * w / rect.width, (box.top - rect.top) * h / rect.height,
-        (box.right - rect.left) * w / rect.width, (box.bottom - rect.top) * h / rect.height];
+    const light = !windowView && window.createTahoeLight?.({
+      w, shore, lakeHeight, pixels, skyMask, noise, smooth, colors,
+      white, frost, powder, drift, shade, sky, blue, haze, slate, foothill, pine, ink,
+      firShade, firLight, farFir, distantFir, sunlitFir, deep, cobalt, lake, turquoise, shallows,
+      fur: [ginger, gingerDark, gingerLight, cream, ivory, innerEar, nose, eye, russet, furShadow, skiRed, skiLight]
     });
-    function placeSkis(px, py) {
-      const cx = clamp(round(px), 10, w - 11), cy = clamp(round(py), 24, h - 6);
-      function open(x, y) {
-        if (y > h - 6 || !field.safe(x, y, 2)) return false;
-        if (anchors.some(([l, t, r, b]) => x >= l - 10 && x <= r + 10 && y >= t - 4 && y <= b + 25)) return false;
-        for (let j = y - 23; j <= y + 2; j++) {
-          for (let i = x - 8; i <= x + 8; i++) if (!field.snow(i, j)) return false;
-        }
-        return true;
-      }
-      for (let r = 0; r < max(w, h); r++) {
-        for (let i = -r; i <= r; i++) {
-          const dy = r - Math.abs(i);
-          if (open(cx + i, cy - dy)) return [cx + i, cy - dy];
-          if (dy && open(cx + i, cy + dy)) return [cx + i, cy + dy];
-        }
-      }
-    }
-    const skiSpot = placeSkis(startX - clamp(w * .08, 36, 60), max(startY, bottom + 28));
+    const tint = light ? light.tint : c => c;
     const brush = new Uint32Array(1);
     const rgb = new Uint8Array(brush.buffer);
     function paint(x, y, color, opacity = 1) {
@@ -1115,11 +1062,88 @@
         frame.data[offset + i] = mix(frame.data[offset + i], rgb[i], opacity);
       }
     }
-    const cat = window.createSnowCat({
-      w, h, startX, startY, farY, lakeTrail, restore, ...field, paint, skiSpot, placeSkis,
-      colors: { white, frost, shade, blue, slate, ink, ginger, gingerDark, gingerLight, cream,
-        ivory, innerEar, nose, eye, russet, furShadow, skiRed, skiLight }
-    });
+
+    // The windowsill uses the seated pose without a ski route.
+    function placeCat() {
+      // Keep even a leaping cat clear of the much smaller valley trees.
+      // Snow at the bend is still clickable, resolving to the nearest point
+      // on the foreground side of the crest.
+      const foreground = crest.map(y => max(y + 30, round(top + min(18, top * .07))));
+      for (let x = 0; x < w; x++) {
+        while (crest[x] > top * .73) {
+          const y = crest[x] - 1;
+          const color = pixels[y * w + x];
+          if (opening(x, y) < 0 || (color !== frost && color !== drift && color !== shade)) break;
+          crest[x] = y;
+        }
+      }
+      const field = snowfield(w, h, crest, trees, depth, owners, foreground);
+      const farY = max(...foreground);
+      // Connect the open run to the very same winding gap used to draw
+      // the forest. Sample by distance so the cat doesn't race round bends.
+      const gate = field.nearest(round(w / 2), farY);
+      const lakeTrail = [gate];
+      // The stand is several trees deep. Once a bough obscures a row,
+      // gaps between the trunks farther left don't reveal the trail again.
+      for (let i = w - 2; i >= 0; i--) trailCover[i] = min(trailCover[i], trailCover[i + 1]);
+      const radius = top * .04;
+      let behindTrees;
+      let [px, py] = gate;
+      trail: for (let i = 1; i <= 160; i++) {
+        const row = mix(gate[1], top * .65, i / 160);
+        const t = (row / top - .583) / .34;
+        const x = mix(gate[0], w * trailCenter(t), smooth((1.05 - t) / .27));
+        // Perspective flattens the far traverse as it turns behind the firs.
+        const y = row >= bendY + radius ? row : bendY + radius * Math.exp((row - bendY) / radius - 1);
+        const distance = Math.hypot(x - px, (y - py) * 1.6);
+        const steps = floor(distance * 2);
+        for (let j = 0; j < steps; j++) {
+          px += (x - px) / (distance * 2 - j);
+          py += (y - py) / (distance * 2 - j);
+          if (t < .5 && trailCover[round(px)] <= py) behindTrees ??= px;
+          if (behindTrees !== undefined && px < behindTrees - 6) break trail;
+          lakeTrail.push([px, py]);
+        }
+      }
+      field.distant = (x, y) => y >= skyline[x] && y <= min(waterline(x), ridge(x));
+      field.nearby = (x, y) => y > min(waterline(x), ridge(x)) && y < h;
+      const trunks = new Map(trees.map(tree => [tree.id, tree.x]));
+      const [startX, startY] = field.nearest(round(w * .59), round(bottom + (h - bottom) * .6));
+      // Leave room for both tips, including after a resize or a drop near a
+      // tree. A planted pair should never compete with a link for a click.
+      const anchors = Array.from(document.querySelectorAll('.home a'), link => {
+        const box = link.getBoundingClientRect();
+        return [(box.left - rect.left) * w / rect.width, (box.top - rect.top) * h / rect.height,
+          (box.right - rect.left) * w / rect.width, (box.bottom - rect.top) * h / rect.height];
+      });
+      function placeSkis(px, py) {
+        const cx = clamp(round(px), 10, w - 11), cy = clamp(round(py), 24, h - 6);
+        function open(x, y) {
+          if (y > h - 6 || !field.safe(x, y, 2)) return false;
+          if (anchors.some(([l, t, r, b]) => x >= l - 10 && x <= r + 10 && y >= t - 4 && y <= b + 25)) return false;
+          for (let j = y - 23; j <= y + 2; j++) {
+            for (let i = x - 8; i <= x + 8; i++) if (!field.snow(i, j)) return false;
+          }
+          return true;
+        }
+        for (let r = 0; r < max(w, h); r++) {
+          for (let i = -r; i <= r; i++) {
+            const dy = r - Math.abs(i);
+            if (open(cx + i, cy - dy)) return [cx + i, cy - dy];
+            if (dy && open(cx + i, cy + dy)) return [cx + i, cy + dy];
+          }
+        }
+      }
+      const skiSpot = placeSkis(startX - clamp(w * .08, 36, 60), max(startY, bottom + 28));
+      const cat = window.createSnowCat({
+        w, h, startX, startY, farY, lakeTrail, restore, ...field, skiSpot, placeSkis,
+        paint: (x, y, color, opacity) => paint(x, y, light && color === blue ? light.skiEdge : tint(color), opacity),
+        colors: { white, frost, shade, blue, slate, ink, ginger, gingerDark, gingerLight, cream,
+          ivory, innerEar, nose, eye, russet, furShadow, skiRed, skiLight }
+      });
+      return { cat, field, trunks };
+    }
+    const { cat, field, trunks } = windowView ? {} : placeCat();
 
     // Only animate sparkles whose whole stroke lies on the visible water.
     const water = new Set([deep, cobalt, lake, turquoise, shallows]);
@@ -1147,21 +1171,32 @@
         const source = pixels[row * w + x];
         const weight = (.32 + .94 * smooth(rolling(x / 8, y) * 1.35)) * (1 - .29 * min(t, 1));
         if (source === slate) {
-          paint(x, y, ink, .16 * weight);
+          if (light) light.reflection[i * w + x] = -.16 * weight;
+          else paint(x, y, ink, .16 * weight);
           continue;
         }
-        const light = reflectedLight.get(source) || 0;
+        const brightness = reflectedLight.get(source) || 0;
         // Only the edges between tones need to move. Crossfade one row
         // of reflected light to the next as a breeze passes over the lake.
         const next = row === skyline[x] ? 0 : reflectedLight.get(pixels[(row - 1) * w + x]) || 0;
-        if (light !== next) {
-          shimmer.push({ x, y, a: light * weight, b: next * weight, phase: y * 13.7 + x * .095 });
-        } else if (light) {
-          paint(x, y, drift, light * weight);
+        if (brightness !== next) {
+          shimmer.push({ x, y, a: brightness * weight, b: next * weight, phase: y * 13.7 + x * .095 });
+        } else if (brightness) {
+          if (light) light.reflection[i * w + x] = brightness * weight;
+          else paint(x, y, drift, brightness * weight);
         }
       }
     }
     const background = pixels.slice();
+    if (windowView) {
+      // Leave sky above the peaks in the wide window. Move the reflected
+      // highlights with the lake, then let snow cross the whole view.
+      const skyRows = 18;
+      background.copyWithin(w * skyRows, 0);
+      background.fill(sky, 0, w * skyRows);
+      for (const p of shimmer) p.y += skyRows;
+      for (const r of glints) r.y += skyRows;
+    }
 
     // Small, distant flakes fall more slowly. A shared breeze carries them
     // across the lake, with a little independent sway in each path.
@@ -1175,30 +1210,39 @@
     });
     function snowfall(seconds) {
       const breeze = seconds * .15 + .55 * sin(seconds * .33);
+      const flake = light ? light.flake : white;
       for (const f of flakes) {
         const wind = breeze + .22 * sin(seconds * f.sway + f.phase);
         const x = floor((f.x + f.fall * wind + w) % w);
         const y = floor((f.y + f.fall * seconds) % h);
-        paint(x, y, white, f.opacity);
+        paint(x, y, flake, f.opacity);
         if (f.large && x + 1 < w && y + 1 < h) {
-          paint(x + 1, y, white, .65);
-          paint(x, y + 1, white, .65);
-          paint(x + 1, y + 1, white, .42);
+          paint(x + 1, y, flake, .65);
+          paint(x, y + 1, flake, .65);
+          paint(x + 1, y + 1, flake, .42);
         }
       }
     }
 
     function draw(seconds) {
+      if (light) light.update(background, Date.now());
       pixels.set(background);
       const wind = still.matches ? 0 : seconds * 1.25;
+      const reflected = light ? light.reflected : drift;
       for (const p of shimmer) {
-        paint(p.x, p.y, drift, mix(p.a, p.b, .5 + .45 * sin(p.phase - wind)));
+        paint(p.x, p.y, reflected, mix(p.a, p.b, .5 + .45 * sin(p.phase - wind)));
       }
       for (const r of glints) {
         const gleam = sin(r.phase + (still.matches ? 0 : seconds * 1.65));
-        if (gleam > .2) stripe(r.x, r.y, r.len * gleam, gleam > .94 ? sky : blue);
+        const color = light ? (gleam > .94 ? light.glint : light.ripple) : (gleam > .94 ? sky : blue);
+        if (gleam > .2) stripe(r.x, r.y, r.len * gleam, color);
       }
       if (!still.matches) snowfall(seconds);
+      if (cat) drawCat(seconds);
+      ctx.putImageData(frame, 0, 0);
+    }
+
+    function drawCat(seconds) {
       cat.draw(seconds, still.matches);
       // Keep trunks and the snowy edges of crossing boughs solid. Inside
       // dense needles the cat is in shade, with the branch pattern above it.
@@ -1217,12 +1261,11 @@
           if (depth[p] <= front || pixels[p] === background[p]) continue;
           const color = background[p];
           const woody = Math.abs(i - trunks.get(owners[p])) <= 1;
-          const solid = woody || color === shade || color === frost || color === blue;
+          const solid = woody || color === tint(shade) || color === tint(frost) || color === tint(blue);
           const cover = smooth((depth[p] - front) / 4);
           paint(i, j, color, solid ? cover : .55 * cover);
         }
       }
-      ctx.putImageData(frame, 0, 0);
     }
     return { draw, cat, field };
   }
@@ -1232,10 +1275,28 @@
     clearTimeout(timer);
     if (document.hidden || !scene) return;
     scene.draw(performance.now() / 1000);
-    if (!still.matches || scene.cat.hasTracks()) {
-      const delay = scene.cat.isClimbing() ? 16 : scene.cat.isWalking() ? 33 : still.matches ? 250 : 50;
+    if (!still.matches || scene.cat?.hasTracks()) {
+      const delay = scene.cat?.isClimbing() ? 16 : scene.cat?.isWalking() ? 33 : still.matches ? 250 : 50;
       timer = setTimeout(animate, delay);
+    } else if (!windowView) {
+      timer = setTimeout(animate, 10000);
     }
+  }
+
+  still.addEventListener('change', animate);
+  document.addEventListener('visibilitychange', animate);
+
+  if (windowView) {
+    // Keep the indoor cat in its original colors, out of the outdoor light.
+    window.createSillCat = paint => window.createSnowCat({
+      startX: 0, startY: 0, snow: () => false, paint,
+      colors: { ginger, gingerDark, gingerLight, cream, ivory, innerEar, nose, eye, russet, furShadow }
+    });
+    // Use the same mountains, lake and weather at a fixed camera angle.
+    // The shorter canvas crops the bottom of the ski run at the sill.
+    scene = render(500, 434, 222, 417, 132);
+    animate();
+    return;
   }
 
   // Listen through the transparent page, preserving links, scrolling and selection.
@@ -1307,6 +1368,4 @@
   });
   resize.observe(document.body);
   document.querySelectorAll('.home > *').forEach(node => resize.observe(node));
-  still.addEventListener('change', animate);
-  document.addEventListener('visibilitychange', animate);
 })();

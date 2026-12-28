@@ -1,228 +1,114 @@
-// Draws the room around the bookcase (floor), lays shelf boards, and fills
-// every empty .fill slot on the shelves with plain books and a few objects.
-// Deterministic per page, so nothing reshuffles on reload.
-(function () {
-  function rng(seed) {
-    return function () {
-      seed |= 0; seed = seed + 0x6D2B79F5 | 0;
-      var t = Math.imul(seed ^ seed >>> 15, 1 | seed);
-      t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t;
-      return ((t ^ t >>> 14) >>> 0) / 4294967296;
-    };
-  }
-  function hash(s) {
-    var h = 2166136261;
-    for (var i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 16777619);
-    return h;
-  }
-  function el(cls, w, h) {
-    var s = document.createElement('span');
-    s.className = cls;
-    if (w) s.style.width = w + 'px';
-    if (h) s.style.height = h + 'px';
-    return s;
-  }
+(() => {
+  const bookcase = document.querySelector('.bookcase');
+  const canvas = document.querySelector('#room');
+  const gallery = bookcase.querySelector('.gallery');
+  const photos = [
+    ['sunset', 'left inset', 1, 60, 79, 'Pink sunset clouds over the bay'],
+    ['prince', 'left', 2, 48, 63, 'Little Prince mural'],
+    ['night-beach', 'left inset', 3, 62, 49, 'City lights over the beach at night'],
+    ['ninestories', 'left', 4, 46, 61, 'Nine Stories with a stuffed dog'],
+    ['childhood', 'right', 1, 52, 68, 'Childhood photos'],
+    ['stars', 'right inset', 2, 70, 54, 'Stars over a rocky ridge at night'],
+    ['reading', 'right', 3, 68, 53, 'Reading by the lake'],
+    ['hearts', 'right inset', 4, 58, 46, 'Heart-shaped wish notes']
+  ];
 
-  // natural spine colors; dark cloth gets gilt bands
-  var SOFT = ['#2f3e56', '#ece2cb', '#7a2e2a', '#34503f', '#c99a3b', '#f3efe6',
-    '#2b2b2b', '#b48a5e', '#5d6b78', '#a5502f', '#2f5f63', '#d9cfbd', '#e8dcc2', '#4a3b30'];
-  var DARK = { '#2f3e56': 1, '#7a2e2a': 1, '#34503f': 1, '#2b2b2b': 1, '#5d6b78': 1, '#a5502f': 1, '#2f5f63': 1, '#4a3b30': 1 };
-  var DECOR = ['', '', 'v-band', 'v-band', 'v-band2', 'v-label'];
-  function spine(r, w, h) {
-    var d = DECOR[Math.floor(r() * DECOR.length)];
-    var s = el('spine' + (d ? ' ' + d : ''), w, h);
-    var col = SOFT[Math.floor(r() * SOFT.length)];
-    s.style.setProperty('--c', col);
-    if (DARK[col]) s.style.setProperty('--band', 'var(--gilt)');
-    return s;
-  }
-
-  // A book leaning against a standing neighbor: it rests on its bottom corner
-  // nearest the neighbor's far side (the other bottom corner lifts) and its
-  // top touches the neighbor's side, or the neighbor's top corner if the
-  // neighbor is shorter. dir = -1 leans left onto the previous book,
-  // +1 leans right onto the next one.
-  function leanOn(book, neighbor, dir, deg) {
-    var h = book.offsetHeight, hn = neighbor.offsetHeight;
-    var t = deg * Math.PI / 180;
-    var gap = hn >= h * Math.cos(t) ? h * Math.sin(t) : hn * Math.tan(t);
-    var m = Math.max(0, Math.round(gap - 2)) + 'px';   // 2px = flex gap
-    book.style.transformOrigin = dir < 0 ? 'bottom left' : 'bottom right';
-    book.style.transform = 'rotate(' + (dir * deg) + 'deg)';
-    if (dir < 0) book.style.marginLeft = m; else book.style.marginRight = m;
-  }
-
-  // Once per page: the last standing book of each group leans back onto
-  // the book behind it.
-  function decorate() {
-    var r = rng(hash(location.pathname + '#decor'));
-    // piles: widest book at the bottom so nothing overhangs
-    document.querySelectorAll('.pile').forEach(function (p) {
-      Array.prototype.slice.call(p.children)
-        .sort(function (a, b) { return a.offsetWidth - b.offsetWidth; })
-        .forEach(function (f) { p.appendChild(f); });
-    });
-    document.querySelectorAll('.shelf > .fill').forEach(function (slot) {
-      var b1 = slot.previousElementSibling, b2 = b1 && b1.previousElementSibling;
-      if (b1 && b2 && b1.matches('.book') && b2.matches('.book') && !b1.dataset.leaned) {
-        leanOn(b1, b2, -1, 6 + Math.floor(r() * 6));
-        b1.dataset.leaned = 1;
-      }
-    });
-  }
-
-  function fill(box, seed, W) {
-    if (W < 12) return;
-    box.style.flex = '0 0 ' + W + 'px';
-    var r = rng(seed), used = 0, since = 0, objects = 0, minNext = 0;
-    var GAP = 2;
-    function put(node, w) { box.appendChild(node); used += w + GAP; since++; }
-    while (true) {
-      var left = W - used, p = r();
-      // occasional extras, never two in a row
-      if (since > 5 && left > 80 && objects < 1 && p < 0.12) {
-        var kind = ['clock', 'frame', 'box'][Math.floor(r() * 3)];
-        var wd = { clock: 42, frame: 52, box: 66 }[kind];
-        put(el(kind), wd); objects++; since = 0; continue;
-      }
-      if (since > 2 && left > 110 && p < 0.2) {
-        // a book leaning right into a gap
-        var lh = 110 + Math.floor(r() * 46), lw = 16 + Math.floor(r() * 12);
-        var ang = 6 + Math.floor(r() * 7);
-        var room = Math.ceil(lh * Math.sin(ang * Math.PI / 180)) + 2;
-        var lb = spine(r, lw, lh);
-        lb.className += ' lean';
-        lb.style.transform = 'rotate(' + ang + 'deg)';
-        lb.style.setProperty('--room', room + 'px');
-        put(lb, lw + room); since = 0;
-        minNext = Math.ceil(lh * Math.cos(ang * Math.PI / 180)) + 2;
-        continue;
-      }
-      var bw = 14 + Math.floor(r() * 18);
-      if (used + bw + GAP > W) bw = W - used - GAP;
-      if (bw < 12) break;
-      var bh = Math.max(100 + Math.floor(r() * 64), minNext);
-      minNext = 0;
-      put(spine(r, Math.max(bw, 16), Math.min(bh, 164)), bw);
+  // Draw only the hardware and the frame on the low-resolution layer.
+  function frame(width, height) {
+    const art = document.createElement('canvas');
+    art.setAttribute('aria-hidden', 'true');
+    art.width = width;
+    art.height = height + 12;
+    const ctx = art.getContext('2d');
+    function box(x, y, w, h, color) {
+      ctx.fillStyle = color;
+      ctx.fillRect(x, y, w, h);
     }
-  }
-
-  // ul.shelf[data-layers]: make the books span exactly that many layers
-  // (adding full-width filler rows as needed) and lay a board under each.
-  function layout(ul) {
-    ul.querySelectorAll('.board, .fill.full').forEach(function (e) { e.remove(); });
-    var LAYER = 181;   // 172px of books + 9px board
-    var want = +ul.dataset.layers || 0;
-    var have = Math.round(ul.getBoundingClientRect().height / LAYER);
-    for (var i = have; i < want; i++) {
-      var f = document.createElement('li');
-      f.className = 'fill full';
-      f.setAttribute('aria-hidden', 'true');
-      ul.appendChild(f);
+    const mid = width / 2;
+    const edge = '#512e25';
+    // A short loop of fine wire, fastened behind the wood.
+    const reach = Math.round(width * .31);
+    for (let x = 0; x <= reach; x++) {
+      const y = 1 + Math.round(11 * x / reach);
+      box(mid + x, y, 1, 1, '#613b2996');
+      box(mid - 1 - x, y, 1, 1, '#613b2996');
     }
-    var n = Math.max(want, have);
-    for (var k = 0; k < n; k++) {
-      var b = document.createElement('li');
-      b.className = 'board';
-      b.setAttribute('aria-hidden', 'true');
-      b.style.top = (k * LAYER + 172) + 'px';
-      ul.appendChild(b);
+    box(mid - 1, 0, 2, 3, '#75422e');
+    box(mid - 1, 0, 1, 1, '#f6ce8b');
+    ctx.translate(0, 12);
+    box(1, 0, width - 2, height, edge);
+    box(0, 1, width, height - 2, edge);
+    box(1, 1, width - 2, height - 2, '#88462e');
+    box(1, 1, width - 2, 2, '#c9793e');
+    box(1, 1, 2, height - 2, '#b76638');
+    box(1, 1, width - 3, 1, '#ffbf6d');
+    box(2, 2, 1, height - 5, '#df9650');
+    box(3, 3, width - 6, height - 6, edge);
+    box(4, 4, width - 8, height - 8, '#fff0d5');
+    for (const x of [1, width - 3]) {
+      for (const y of [1, height - 3]) {
+        box(x, y, 2, 2, '#b66a38');
+        box(x, y, 1, 1, '#ffdc8c');
+      }
     }
+    return art;
   }
 
-  function fillAll() {
-    var page = location.pathname;
-    var els = Array.prototype.slice.call(document.querySelectorAll('.fill'));
-    els.forEach(function (e) { e.innerHTML = ''; e.style.flex = ''; });
-    document.querySelectorAll('ul.shelf[data-layers]').forEach(layout);
-    els = Array.prototype.slice.call(document.querySelectorAll('.fill'));
-    var widths = els.map(function (e) { return Math.floor(e.getBoundingClientRect().width); });
-    els.forEach(function (e, i) { fill(e, hash(page + '#' + i), widths[i]); });
-  }
-
-  function room() {
-    var bc = document.querySelector('.bookcase');
-    if (!bc || bc.querySelector('.room')) return;
-    var rm = document.createElement('div');
-    rm.className = 'room';
-    rm.setAttribute('aria-hidden', 'true');
-    rm.innerHTML = '<div class="floor"></div>';
-    bc.insertBefore(rm, bc.firstChild);
-
-    // paintings sit in their own layer (above the wall) so they can be dragged
-    // [key, side, image, alt] - placement per key is in shelf.css
-    [['sunset', 'left', 'sunset.jpg', 'Pink sunset clouds over the bay'],
-     ['prince', 'left outer', 'prince.jpg', 'Little Prince mural'],
-     ['nightbeach', 'left', 'night-beach.jpg', 'City lights over the beach at night'],
-     ['ninestories', 'left outer', 'ninestories.jpg', 'Nine Stories with a stuffed dog'],
-     ['stars', 'right', 'stars.jpg', 'Stars over a rocky ridge at night'],
-     ['childhood', 'right outer', 'childhood.jpg', 'Childhood photos'],
-     ['reading', 'right', 'reading.jpg', 'Reading by the lake'],
-     ['hearts', 'right outer', 'hearts.jpg', 'Heart-shaped wish notes']
-    ].forEach(function (a) {
-      var d = document.createElement('div');
-      d.className = 'wallart ' + a[1];
-      d.dataset.key = a[0];
-      d.title = 'drag to move';
-      var img = document.createElement('img');
-      img.src = a[2]; img.alt = a[3]; img.draggable = false;
-      d.appendChild(img);
-      bc.appendChild(d);
-      draggable(d, bc);
-    });
-  }
-
-  // Drag a painting around the wall. Nothing is saved: a reload puts every
-  // painting back where it started.
-  function draggable(el, bc) {
-    try { localStorage.removeItem('wallart:' + el.dataset.key); } catch (e) {}  // clear old saves
+  // Offsets are local to the visit. Keep the pin and the frame on screen
+  // when switching between the side walls and the narrow layout.
+  function draggable(el) {
+    let start, dx = 0, dy = 0;
     function place(x, y) {
-      el.style.left = x + 'px'; el.style.top = y + 'px'; el.style.right = 'auto';
+      const r = el.getBoundingClientRect();
+      const left = r.left - dx, top = r.top + window.scrollY - dy;
+      dx = Math.max(4 - left, Math.min(x, document.body.clientWidth - left - r.width - 4));
+      dy = Math.max(4 - top, Math.min(y, document.body.offsetHeight - top - r.height - 4));
+      el.style.translate = dx + 'px ' + dy + 'px';
     }
-
-    var sx, sy, ox, oy;
-    el.addEventListener('pointerdown', function (e) {
-      if (e.button !== 0) return;
+    el.addEventListener('pointerdown', e => {
+      if (e.button !== 0 || !e.isPrimary) return;
       e.preventDefault();
       el.setPointerCapture(e.pointerId);
-      sx = e.clientX; sy = e.clientY;
-      ox = el.offsetLeft; oy = el.offsetTop;
+      start = { x: dx - e.pageX, y: dy - e.pageY };
       el.classList.add('dragging');
     });
-    el.addEventListener('pointermove', function (e) {
-      if (!el.classList.contains('dragging')) return;
-      var dx = e.clientX - sx, dy = e.clientY - sy;
-      // keep it inside the page horizontally and above the floor
-      var minX = -bc.getBoundingClientRect().left + 4;
-      var maxX = document.documentElement.clientWidth - bc.getBoundingClientRect().left - el.offsetWidth - 4;
-      var x = Math.min(Math.max(ox + dx, minX), maxX);
-      var y = Math.min(Math.max(oy + dy, -bc.offsetTop + 4), bc.offsetHeight - el.offsetHeight);
-      place(x, y);
+    el.addEventListener('pointermove', e => {
+      if (start && e.isPrimary) place(start.x + e.pageX, start.y + e.pageY);
     });
-    function drop() {
+    el.addEventListener('lostpointercapture', () => {
+      start = null;
       el.classList.remove('dragging');
-    }
-    el.addEventListener('pointerup', drop);
-    el.addEventListener('pointercancel', drop);
+    });
+    window.addEventListener('resize', () => {
+      if (dx || dy) place(dx, dy);
+    });
   }
 
-
-  // wall above the floor line, floor color all the way down below it
-  function paintFloor() {
-    var bc = document.querySelector('.bookcase');
-    if (!bc) return;
-    var floorY = bc.getBoundingClientRect().bottom + window.scrollY + 16;
-    document.documentElement.style.background =
-      '#e7dcc6 linear-gradient(#f1e9d8, #f1e9d8) top / 100% ' + Math.round(floorY) + 'px no-repeat';
+  for (const [file, side, row, width, height, alt] of photos) {
+    const el = document.createElement('div');
+    el.className = 'wallart ' + side;
+    el.dataset.key = file;
+    el.style.setProperty('--row', row);
+    el.style.setProperty('--w', width);
+    el.style.setProperty('--h', height);
+    el.title = 'drag to move';
+    const img = new Image();
+    img.alt = alt;
+    img.draggable = false;
+    img.loading = 'lazy';
+    img.onerror = () => el.remove();
+    img.src = file + '.jpg';
+    el.append(frame(width, height), img);
+    gallery.append(el);
+    draggable(el);
   }
 
-  function run() { room(); decorate(); fillAll(); paintFloor(); }
-
-  var t;
-  window.addEventListener('resize', function () {
-    clearTimeout(t);
-    t = setTimeout(function () { fillAll(); paintFloor(); }, 120);
-  });
-  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', run);
-  else run();
+  const cat = window.sillCat(document.querySelector('#sill-cat'), bookcase);
+  function draw() {
+    cat.layout(window.drawRoom(canvas, bookcase));
+  }
+  document.fonts.ready.then(draw);
+  const resize = new ResizeObserver(draw);
+  resize.observe(document.body);
+  resize.observe(bookcase);
 })();

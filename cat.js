@@ -351,7 +351,7 @@ window.createSnowCat = function createSnowCat({
   let lookUntil = -Infinity, lookSide = 0;
   const prints = [];
   const powder = [];
-  let still = false;
+  let still = false, onShelf = false;
   // Side is anatomical. It stays with the paw even if the cat turns around.
   const paws = [-1, 1].map(side => ({
     front: { side, joint: 4.25, offset: side < 0 ? .2 : .7 },
@@ -665,6 +665,8 @@ window.createSnowCat = function createSnowCat({
   // Use the very same projection for a leg and for its impression. Convert
   // back to local sprite coordinates only when drawing the leg.
   function project(distance, side, height = 0) {
+    // Both sets of paws share a baseline on a shelf viewed straight on.
+    if (onShelf) return [-distance, -height];
     const stanceWidth = mix(2.56, 1.38, smooth(abs(gear)));
     const lateral = side * (stanceWidth - distance * wedge() + abs(dy));
     return [(dx * distance + dy * perspective * lateral) * facing,
@@ -1752,11 +1754,28 @@ window.createSnowCat = function createSnowCat({
     if (!reducedMotion) spray(seconds, true);
   }
 
+  // A side-on walk across the books uses the same gait and poses as the
+  // snowfield. Its footing and flight path are supplied by the room.
+  function drawShelf(seconds, state) {
+    onShelf = true;
+    facing = -state.direction;
+    view = state.view;
+    dx = state.direction;
+    dy = 0;
+    standing = state.stand;
+    stride = state.stride;
+    trot = state.trot;
+    flight = state.flight;
+    jump = state.airborne;
+    compression = state.landing ? 1 : 0;
+    pose(seconds);
+  }
+
   function isClimbing() {
     return !!climb && (!!redirect || climb.time < climb.duration);
   }
 
-  return { moveTo, goToLake, draw, position, save, depth, skisAt, equippedCatAt,
+  return { moveTo, goToLake, draw, drawShelf, position, save, depth, skisAt, equippedCatAt,
     trailRemaining: () => lakeProgress === null ? Infinity : (1 - lakeProgress) * (lakeTrail.length - 1) / 2,
     away: () => departing || lakeProgress !== null || !!redirect?.[5],
     isClimbing,

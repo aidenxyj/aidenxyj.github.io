@@ -54,7 +54,7 @@ body {
   justify-content: flex-start;
   padding-block: clamp(225px, 49vh, 100vh - 518px) 88px;
   font: 400 18px/30px "Klee One", system-ui, sans-serif;
-  color: #1b2c39;
+  color: var(--page-ink, #1b2c39);
 }
 
 .heavenly h1 {
@@ -77,14 +77,14 @@ body {
 .heavenly a,
 .heavenly a:hover {
   /* Slate peaks and distant trees from the landscape palette. */
-  color: #4c728d;
-  text-decoration-color: #7294af;
+  color: var(--page-link, #4c728d);
+  text-decoration-color: var(--page-line, #7294af);
   text-decoration-thickness: 1px;
   text-underline-offset: 4px;
 }
 
 .heavenly a:focus-visible {
-  color: #255683;
+  color: var(--page-ink, #255683);
   text-decoration-color: currentColor;
 }
 

@@ -1,0 +1,254 @@
+// Tahoe light is tied to the place in the picture. The UTC instant is
+// sufficient, even when the visitor and the lake observe different DST rules.
+(() => {
+  const { sin, cos, atan2, asin, PI, min, max, round, abs, exp } = Math;
+  const rad = PI / 180;
+  const latitude = 38.94 * rad, longitude = -119.97 * rad;
+
+  // US Naval Observatory, https://aa.usno.navy.mil/faq/sun_approx
+  function sunAt(ms) {
+    const days = (ms - Date.UTC(2000, 0, 1, 12)) / 86400000;
+    const anomaly = (357.529 + .98560028 * days) * rad;
+    const mean = (280.459 + .98564736 * days) * rad;
+    const ecliptic = mean + rad * (1.915 * sin(anomaly) + .020 * sin(2 * anomaly));
+    const tilt = (23.439 - .00000036 * days) * rad;
+    const rightAscension = atan2(cos(tilt) * sin(ecliptic), cos(ecliptic));
+    const declination = asin(sin(tilt) * sin(ecliptic));
+    const hour = 2 * PI * (days % 1) + longitude + mean - rightAscension;
+    const altitude = asin(sin(latitude) * sin(declination) +
+      cos(latitude) * cos(declination) * cos(hour)) / rad;
+    return { altitude, morning: sin(hour) < 0 };
+  }
+
+  // The sky fades through civil twilight at -6°, then the brightest
+  // color reaches the ridge at sunrise or sunset (-50 arcminutes).
+  const horizon = -50 / 60;
+  const night = {
+    snow: [0x30476a, 0x2b4163, 0x23395b, 0x1c3252],
+    trees: [0x426084, 0x314967, 0x213550, 0x172d47, 0x10233c, 0x09192f],
+    water: [0x12294b, 0x193359, 0x244369, 0x30557b, 0x426991],
+    peaks: [0x9ab4d5, 0x7996be, 0x506c99, 0x394e78, 0x283e65],
+    sky: [0x080f27, 0x172a50, 0x375782],
+    clouds: [0x21375b, 0x293e61, 0x304664],
+    reflection: 0x739bc6, glint: 0xa8caeb, snowflake: 0x8aa6c8
+  };
+  const firstLight = {
+    snow: [0x7389b1, 0x6b83ac, 0x536c9c, 0x435a85],
+    trees: [0x536f95, 0x445a80, 0x2b4568, 0x1d365a, 0x172c4b, 0x0e213a],
+    water: [0x1a3962, 0x304e81, 0x4b6898, 0x6587b1, 0x87a5c8],
+    peaks: [0xcfcbea, 0xa7a8d1, 0x7482ac, 0x536d9a, 0x3e527d],
+    sky: [0x284773, 0x8b95c4, 0xffc0c4],
+    clouds: [0x838bbe, 0xb19dc0, 0xe6abc1],
+    reflection: 0xd6c0ec, glint: 0xffd6c2, snowflake: 0xb8cbef
+  };
+  const twilight = {
+    snow: [0x556590, 0x50608a, 0x3f557e, 0x394e78],
+    trees: [0x566890, 0x44547b, 0x303f63, 0x223454, 0x182643, 0x101e37],
+    water: [0x213663, 0x354375, 0x535b8b, 0x5f7299, 0x8494bb],
+    peaks: [0xb8bbdc, 0x929fc7, 0x6f7fb0, 0x4d5e8e, 0x394873],
+    sky: [0x262e62, 0x89679f, 0xff9076],
+    clouds: [0x585487, 0x976899, 0xe28696],
+    reflection: 0xb5a0cd, glint: 0xffb798, snowflake: 0xa8bce0
+  };
+  const dawn = {
+    snow: [0xe4e5f4, 0xdadff1, 0xbac6e2, 0x99acd3],
+    trees: [0x8294bb, 0x687ba1, 0x4d6189, 0x394c71, 0x293b5d, 0x202c48],
+    water: [0x32487b, 0x495d91, 0x707baa, 0x889fc0, 0x9db9d5],
+    peaks: [0xffd6be, 0xeab8bd, 0xb194ac, 0x827fa8, 0x5e678e],
+    sky: [0x797eb0, 0xefadbf, 0xffdfad],
+    clouds: [0xfeb8ae, 0xffceb1, 0xffdebb],
+    reflection: 0xffc4c3, glint: 0xffeed1, snowflake: 0xfff5ed
+  };
+  const sunset = {
+    snow: [0xf8e0dc, 0xebd8df, 0xc4bfd8, 0x9d9ec7],
+    trees: [0x8584ac, 0x66688d, 0x484b71, 0x343b5e, 0x2c3052, 0x1e223d],
+    water: [0x433d70, 0x665484, 0x9e7696, 0xb58a9c, 0xdbacac],
+    peaks: [0xffbc86, 0xed9180, 0xb06979, 0x896388, 0x624f78],
+    sky: [0x645c94, 0xf48a80, 0xffc161],
+    clouds: [0xc67688, 0xff996d, 0xffce80],
+    reflection: 0xff987d, glint: 0xffefad, snowflake: 0xfff3de
+  };
+  const lowSun = {
+    snow: [0xfffbef, 0xf5f0ef, 0xdeddea, 0xb8c2df],
+    trees: [0x89a2c0, 0x768ca8, 0x536e8a, 0x415c77, 0x31485f, 0x20354b],
+    water: [0x305783, 0x456e97, 0x6487ab, 0x83a5ba, 0xa9c4cf],
+    peaks: [0xffedca, 0xfcd8ae, 0xd4bfbc, 0xabb1c7, 0x7885a5],
+    sky: [0x83add6, 0xe8d6cf, 0xffe8b4],
+    clouds: [0xfff2d8, 0xffdeb9, 0xffce9f],
+    reflection: 0xffdcbe, glint: 0xffedbe, snowflake: 0xfffbf5
+  };
+  const day = {
+    snow: [0xffffff, 0xeff8fd, 0xd9ecf8, 0xb6d4e9],
+    trees: [0x80adcc, 0x7294af, 0x4c728d, 0x385e73, 0x284e60, 0x1b3549],
+    water: [0x255683, 0x316b99, 0x4085ac, 0x599db6, 0x83bdd0],
+    peaks: [0xffffff, 0xeff8fd, 0xd9ecf8, 0xb6d4e9, 0x80adcc],
+    sky: [0xabd3ec, 0xb6d4e9, 0xd9ecf8],
+    clouds: [0xffffff, 0xeff8fd, 0xd9ecf8],
+    reflection: 0xd9ecf8, glint: 0xabd3ec, snowflake: 0xffffff
+  };
+
+  // Interpolate packed colors one channel at a time (the alpha is fixed).
+  function blend(a, b, t) {
+    const r = round((a & 255) * (1 - t) + (b & 255) * t);
+    const g = round(((a >>> 8) & 255) * (1 - t) + ((b >>> 8) & 255) * t);
+    const u = round(((a >>> 16) & 255) * (1 - t) + ((b >>> 16) & 255) * t);
+    return ((a & 0xff000000) | (u << 16) | (g << 8) | r) >>> 0;
+  }
+
+  window.createTahoeLight = function ({ w, shore, lakeHeight, pixels, skyMask, noise, smooth, colors,
+    white, frost, powder, drift, shade, sky, blue, haze, slate, foothill, pine, ink,
+    firShade, firLight, farFir, distantFir, sunlitFir, deep, cobalt, lake, turquoise, shallows, fur }) {
+    // Keep material IDs, so a change of light never rebuilds terrain,
+    // moves a trail or resets the cat, even in the middle of a leap.
+    const tones = [white, frost, drift, shade, blue, haze, slate, foothill, pine, ink,
+      deep, cobalt, lake, turquoise, shallows, powder, sky, firShade, firLight, farFir, distantFir, sunlitFir];
+    const id = new Map(tones.map((c, i) => [c, i]));
+    const map = new Uint8Array(pixels.length);
+    for (let i = 0; i < map.length; i++) map[i] = id.get(pixels[i]);
+    const firstWater = id.get(deep), lastWater = id.get(shallows);
+    const cloudShadow = id.get(drift);
+    const reflection = new Float32Array(w * Math.ceil(lakeHeight));
+    const lit = new Map();
+    const light = { reflection, update, tint: c => lit.get(c) ?? c };
+    let lastTick, lastAngle, wasMorning;
+    const [star, gold, goldLight, cool] = colors(0xf2f8ff, 0xffce83, 0xfff7d5, 0x6378b2);
+
+    function update(background, now) {
+      const tick = Math.floor(now / 10000);
+      if (lastTick === tick) return;
+      lastTick = tick;
+      const { altitude, morning } = sunAt(now);
+      const angle = min(18, max(-12, altitude));
+      if (angle === lastAngle && morning === wasMorning) return;
+      lastAngle = angle;
+      wasMorning = morning;
+      const stops = [[-12, night], [-6, morning ? firstLight : twilight],
+        [horizon, morning ? dawn : sunset], [6, lowSun], [18, day]];
+      const j = stops.findIndex(([height], i) => i > 0 && angle <= height);
+      const [lo, a] = stops[j - 1], [hi, b] = stops[j];
+      const t = smooth((angle - lo) / (hi - lo));
+      const color = (a, b) => colors(blend(a, b, t))[0];
+      const band = key => a[key].map((c, i) => color(c, b[key][i]));
+      const snow = band('snow'), trees = band('trees'), water = band('water');
+      setText(snow);
+      const peaks = band('peaks'), skyBand = band('sky'), clouds = band('clouds');
+      const [litBlue, litHaze, litSlate, litHill, litPine] = trees;
+      const palette = [...snow, ...trees, ...water, blend(snow[0], snow[1], .58), skyBand[0],
+        blend(litPine, litSlate, .36), blend(litHill, litSlate, .61), blend(litSlate, litHaze, .34),
+        blend(litPine, litHill, .55), blend(litHill, litSlate, .51)];
+      // Finish on the exact hand-picked daytime accents.
+      const daylight = smooth((angle - 6) / 12);
+      for (let i = lastWater + 1; i < palette.length; i++) palette[i] = blend(palette[i], tones[i], daylight);
+      const dark = 1 - smooth((angle + 12) / 11);
+      const warm = smooth((angle + 9) / 8) * (1 - smooth((angle - 1) / 10));
+      const glint = color(a.glint, b.glint);
+      light.reflected = color(a.reflection, b.reflection);
+      light.flake = color(a.snowflake, b.snowflake);
+      light.glint = glint;
+      light.ripple = blend(litBlue, glint, .35 * (1 - daylight));
+      tones.forEach((c, i) => lit.set(c, palette[i]));
+      // The ski edges and tracks need a little sky light on dark snow.
+      light.skiEdge = blend(litBlue, star, .21 * dark);
+      for (const c of fur) lit.set(c, blend(blend(c, gold, .07 * warm), cool, .24 * dark));
+
+      // A single palette lookup per snow pixel. Only the small strip
+      // above the trees needs directional light and sky detail.
+      for (let p = 0; p < map.length; p++) background[p] = palette[map[p]];
+      // Locate the disc at a pass in the illustrated ridge. Its height
+      // follows the real sun, compressed to fit the shallow strip of sky.
+      const sunX = round(w * (morning ? .777 : .29));
+      let pass = 0;
+      while (pass < shore && skyMask[pass * w + sunX]) pass++;
+      const sunY = round(pass - shore * (.02 + (angle - horizon) * .072));
+      const radius = max(2, round(shore * .089));
+      const sun = smooth((angle + 2.3) / 1.8) * (1 - smooth((angle - 5) / 3));
+      const stars = 1 - smooth((angle + 11) / 7);
+      const skyHeight = shore * .59;
+      for (let y = 0; y < shore && daylight < 1; y++) {
+        for (let x = 0; x < w; x++) {
+          const p = y * w + x, material = map[p];
+          const dx = x - sunX, dy = y - sunY;
+          const halo = exp(-((dx / (w * .21)) ** 2 + (dy / (shore * .46)) ** 2));
+          if (skyMask[p]) {
+            // A handful of dithered steps preserves the pixel-art sky.
+            const n = noise(x, y);
+            const level = min(1, Math.floor((y / skyHeight) * 11 + n * .75) / 11);
+            const [top, mid, bottom] = skyBand;
+            let c = level < .56 ? blend(top, mid, level / .56) : blend(mid, bottom, (level - .56) / .44);
+            c = blend(c, goldLight, warm * halo * (morning ? .51 : .42));
+            if (stars && n > .993 && y > 0) {
+              const power = noise(x, y + 154);
+              c = blend(c, power > .86 ? goldLight : star, stars * (.21 + .79 * power));
+            }
+            if (dx ** 2 + dy ** 2 <= radius ** 2) c = blend(c, goldLight, sun);
+            if (material < cloudShadow || (material === cloudShadow && skyMask[p] === 2)) {
+              c = blend(clouds[material], goldLight, warm * halo * .55);
+            }
+            background[p] = blend(c, tones[material], daylight);
+          } else if (material < peaks.length) {
+            const high = smooth((.93 - y / shore) / .54);
+            const rock = blend(palette[material], peaks[material], high);
+            background[p] = blend(rock, goldLight, (material < 3 ? .32 : .1) * warm * halo);
+          }
+        }
+      }
+
+      // Break the column of low sunlight into horizontal slivers. The
+      // mountain reflection and animated wave edges remain separate.
+      for (let i = 0; i < reflection.length; i++) {
+        const p = w * shore + i, material = map[p];
+        if (material < firstWater || material > lastWater) continue;
+        const amount = reflection[i];
+        let c = palette[material];
+        if (amount) c = blend(c, amount < 0 ? lit.get(ink) : light.reflected, abs(amount));
+        if (warm) {
+          const row = Math.floor(i / w), depth = row / lakeHeight;
+          const distance = (i % w - sunX) / (w * (.038 + depth * .043));
+          const streak = noise(Math.floor((i % w + noise(row, 37) * 16) / 7), row);
+          const strength = (.16 + .72 * streak ** 4) * exp(-.5 * distance ** 2);
+          c = blend(c, glint, warm * strength * (1 - .48 * depth));
+        }
+        background[p] = c;
+      }
+      // A few scattered lights and their broken reflections along the
+      // opposite shore. The nearer headland covers the western end.
+      if (stars) {
+        for (let x = round(w * .24); x < w - 2; x++) {
+          if (noise(x, 493) > .024) continue;
+          for (let dx = 0; dx < 3; dx++) {
+            const u = x + dx * 2;
+            if (u >= w || (dx && noise(u, 165) > .39)) continue;
+            const row = shore - 1 - Math.floor(noise(u, 46) * 3);
+            const p = row * w + u;
+            const amount = stars * (.46 + .5 * noise(u, 315));
+            background[p] = blend(background[p], gold, amount);
+            for (let y = 0; y < 4; y++) {
+              const q = (shore + y) * w + u;
+              if (map[q] >= firstWater && map[q] <= lastWater) {
+                background[q] = blend(background[q], gold, amount * noise(u, y) * .4);
+              }
+            }
+          }
+        }
+      }
+    }
+
+    function setText(snow) {
+      // Keep the snow beneath the bio quiet while light and dark type
+      // have nearly equal contrast. Switch ink at their crossover.
+      const linear = c => ((c / 255 + .055) / 1.055) ** 2.4;
+      const [r, g, b] = new Uint8Array(Uint32Array.of(snow[0]).buffer);
+      const luminance = .2126 * linear(r) + .7152 * linear(g) + .0722 * linear(b);
+      const distance = luminance - .179;
+      snow[1] = blend(snow[0], snow[1], smooth(abs(distance) / .08));
+      const style = document.body.style;
+      const css = c => '#' + c.toString(16).padStart(6, '0');
+      const contrast = min(1, max(0, distance / .821));
+      style.setProperty('--page-ink', distance < 0 ? '#ffffff' : css(blend(0, 0x1b2c39, smooth(contrast * 1.6))));
+      style.setProperty('--page-link', distance < 0 ? css(blend(0xffffff, 0xb8ddff, smooth(-distance / .12))) :
+        css(blend(0, 0x4c728d, contrast ** .73)));
+      style.setProperty('--page-line', distance < 0 ? '#9cb8db' : css(blend(0x132039, 0x7294af, contrast)));
+    }
+    return light;
+  };
+})();
