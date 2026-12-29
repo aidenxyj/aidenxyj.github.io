@@ -1069,12 +1069,13 @@
       }
     }
 
+    const seats = {};
     // The lift descends toward the pass. Both tracks share one
     // vanishing point, so the seats, towers and gaps all shrink together.
     function chairlift() {
       const end = .354 * w, span = .257 * w;
-      const level = top * .91, lift = min(.31 * top, span * .54);
-      const spread = min(span * .148, .058 * h);
+      const spread = min(max(span * .148, 12), span * .24, .058 * h);
+      const level = top * .91, lift = min(.31 * top, span * .54, 35 + spread);
       const pitch = min(.6 * h - level, span * .68);
       const towers = [2, 1, .44, .238, .146];
       const last = towers.at(-1);
@@ -1304,22 +1305,53 @@
         line(u, v, u + 1.6 * size, v + .35 * size, color, shadowPixel);
       }
 
+      // Identify a hanger by its position along the rope, independent of
+      // which chairs are currently on screen. Drawing, picking and the
+      // cat's predicted landing all sample this same motion.
+      const visible = [];
+      const gap = 1.32;
+      const phase = (side, t) => (side > 0 ? .78 : 1.32) + side * t * .022;
+      seats.at = ({ side, index }, seconds) => {
+        const time = still.matches ? 0 : seconds;
+        const d = phase(side, time) + index * gap;
+        if (d < .5 || d > 1 / last) return;
+        const scale = 1 / d;
+        const anchor = round(end - (span - side * spread) * scale);
+        const wire = cable(anchor, side);
+        const size = spread * .44 * scale * smooth((scale - last) / .08);
+        const swing = .055 * sin(time * 1.9 + 4 * d) - .022 * side;
+        const x = anchor + round(swing * size);
+        const y = wire + round(2.42 * size) - 1;
+        // A passenger uses the very same perspective as the seat, even
+        // where the last chairs narrow as they disappear into the pass.
+        const riderScale = size / max(7.5, spread * .54);
+        return { side, index, x, y, size, riderScale, anchor, wire, scale, swing };
+      };
+      seats.pick = (x, y, touch) => {
+        let best, score = Infinity;
+        // Keep the bench a single hit area even when a narrow tower
+        // crosses its center. On a phone the two cables are close together.
+        for (const s of visible) {
+          const dx = Math.abs(s.x - x), dy = Math.abs(s.y - .24 * s.size - y);
+          const pad = touch ? 6 : 2;
+          if (dx > s.size + pad || dy > .55 * s.size + pad) continue;
+          const distance = dx * dx + 2 * dy * dy;
+          if (distance <= score) { best = s; score = distance; }
+        }
+        return best;
+      };
       return seconds => {
-        // Even spacing in world space. Draw each row far to near.
-        const gap = 1.32, phase = seconds * .022 % gap;
+        visible.length = 0;
         for (const side of [-1, 1]) {
-          const offset = ((side > 0 ? .28 : .82) + gap + side * phase) % gap;
-          const reach = span - side * spread;
-          for (let i = floor((1 / last - .5 - offset) / gap); i >= 0; i--) {
-            const d = .5 + offset + i * gap;
-            const scale = 1 / d;
-            const x = round(end - reach * scale);
-            const size = spread * .44 * scale * smooth((scale - last) / .08);
-            const y = cable(x, side);
-            if (size > 2) chairShadow(x, y, size, scale);
-            if (x + size < -1 || size < .5) continue;
-            const swing = .055 * sin(seconds * 1.9 + 4 * d) - .022 * side;
-            chair(x, y, size, side, swing);
+          const start = phase(side, seconds);
+          for (let index = floor((1 / last - start) / gap); index >= ceil((.5 - start) / gap); index--) {
+            const s = seats.at({ side, index }, seconds);
+            if (!s) continue;
+            const { anchor, wire, size, scale, swing } = s;
+            if (size > 2) chairShadow(anchor, wire, size, scale);
+            if (anchor + size < -1 || size < .5) continue;
+            chair(anchor, wire, size, side, swing);
+            if (size >= 3.5) visible.push(s);
           }
         }
       };
@@ -1413,10 +1445,12 @@
 
     // The windowsill uses the seated pose without a ski route.
     function placeCat() {
-      // Keep even a leaping cat clear of the much smaller valley trees.
-      // Snow at the bend is still clickable, resolving to the nearest point
-      // on the foreground side of the crest.
-      const foreground = crest.map(y => max(y + 30, round(top + min(18, top * .07))));
+      // Allow a closer approach under the lift on the left bank, keeping
+      // the usual setback from the little firs along the lake trail.
+      const foreground = crest.map((y, x) => {
+        const bank = seats.at ? smooth((.32 - x / w) / .09) : 0;
+        return max(y + 30, round(mix(top + min(18, top * .07), .95 * top, bank)));
+      });
       for (let x = 0; x < w; x++) {
         while (crest[x] > top * .73) {
           const y = crest[x] - 1;
@@ -1426,6 +1460,7 @@
         }
       }
       const field = snowfield(w, h, crest, trees, depth, owners, foreground);
+      field.seats = seats;
       const farY = max(...foreground);
       // Connect the open run to the very same winding gap used to draw
       // the forest. Sample by distance so the cat doesn't race round bends.
@@ -1680,7 +1715,7 @@
           if (depth[p] <= front || pixels[p] === background[p]) continue;
           const color = background[p];
           const woody = Math.abs(i - trunks.get(owners[p])) <= 1;
-          const solid = woody || color === tint(shade) || color === tint(frost) || color === tint(blue);
+          const solid = !owners[p] || woody || color === tint(shade) || color === tint(frost) || color === tint(blue);
           const cover = smooth((depth[p] - front) / 4);
           paint(i, j, color, solid ? cover : .55 * cover);
         }
@@ -1827,12 +1862,17 @@
     const y = floor((event.clientY - rect.top) * canvas.height / rect.height);
     if (scene.cat.equippedCatAt(x, y)) return { x, y, cat: true };
     if (scene.cat.skisAt(x, y)) return { x, y, skis: true };
+    const seat = scene.field.seats.pick?.(x, y, event.pointerType === 'touch');
+    if (seat) return { x, y, seat };
     if (scene.field.distant(x, y)) return { x, y, lake: true };
     const tree = scene.field.treeAt(x, y);
     if (tree || scene.field.snow(x, y) || (scene.cat.away() && scene.field.nearby(x, y))) return { x, y, tree };
   }
   document.addEventListener('pointermove', event => {
-    if (event.pointerType === 'mouse') document.body.classList.toggle('over-snow', !!targetAt(event));
+    if (event.pointerType !== 'mouse') return;
+    const hit = targetAt(event);
+    document.body.classList.toggle('over-snow', hit?.seat
+      ? scene.cat.canBoard(hit.seat, performance.now() / 1000) : !!hit);
   });
   // The bio spans the middle of the snow. Word selection on the second
   // press would swallow the run command, even in a paragraph's margins.
@@ -1850,8 +1890,15 @@
         event.altKey || event.shiftKey || window.getSelection()?.isCollapsed === false) return;
     const point = targetAt(event);
     if (!point) return;
-    interacted = true;
     const now = performance.now();
+    if (point.seat) {
+      if (scene.cat.board(point.seat, now / 1000)) {
+        interacted = true;
+        animate();
+      }
+      return;
+    }
+    interacted = true;
     // Touch browsers may report every tap as a single click, or group
     // the first tap on the cat with the preceding tap on the snow.
     const touch = event.pointerType === 'touch';
