@@ -980,14 +980,14 @@
       return mix(rolling(u, row), rolling(u, row + 1), smooth(v - row));
     }
     for (let x = 0; x < w; x++) {
-      const side = min(x, w - x);
       const u = x / w;
       const incline = -.092 * min(w, h) * sin(Math.PI * u) + 2 * rolling(x / 37, 35);
       // The near ridge sweeps across the foot of the run. Break up its
       // outline with the same patches of blown snow as the banks above.
       const rim = bottom + (h - bottom) * (.61 + .32 * sin(6.5 * u + 2.31)
         + .085 * sin(13 * u + 1.8)) + 4 * (rolling(x / 32, 42) - .5);
-      const edge = smooth((margin - side + 25) / 66);
+      // Light spills across the open run between the wooded banks.
+      const open = smooth((.50 - Math.abs(u - .48)) / .43);
       const highlights = .18 + .15 * leftShoulder(x);
       const roll = saddle + (h - saddle) * (.14 + .055 * sin(10 * x / w - 1)
         + .028 * sin(23 * x / w + .7)) + 4 * (rolling(x / 28, 39) - .5);
@@ -1016,8 +1016,10 @@
           if (trace > 1.19) pixels[y * w + x] = trace > 1.55 ? frost : powder;
           continue;
         }
-        const contrast = clamp(max(edge, smooth((top - y + 9) / 24),
-          smooth((y - bottom + 4) / 22)) + .48 * (value - .5), 0, 1);
+        // Let the shadows follow the two uneven ridges, all the way
+        // through the lettering. A little powder softens the valley floor.
+        const powderCover = open * smooth((.19 - hollow) / .20) * smooth((fall + .012) / .135);
+        const contrast = clamp(1 - .64 * powderCover + .48 * (value - .5), 0, 1);
         const cut = value < (tone === 1 ? .42 : highlights);
         const accent = cut ? -1 : value > .95 ? contrast : 0;
         const shadeIndex = clamp(round(1 + (tone - 1) * contrast + accent), 0, 3);
@@ -1041,13 +1043,13 @@
       const length = Math.hypot(dx, dy);
       const gauge = max(.85, (.002 + .008 * t * t + .004 * smooth((t - .91) / .12)) * span);
       const weight = .46 + .28 * t * t + .22 * rolling(t * 42, 701);
+      // Fresh snow fills both grooves along the middle of the run.
+      const cover = smooth((t - .06) / .26) * smooth((1 - t) / .22);
       for (const side of [-1, 1]) {
         const u = round(x + side * gauge * dy / length);
         const v = round(y - side * gauge * dx / (1.6 * length));
         if (v < crest[u] || v >= h) continue;
-        const behindText = smooth((min(u, w - u) - margin + 30) / 36)
-          * smooth((v - top + 20) / 22) * smooth((bottom - v + 30) / 30);
-        const cut = weight - (.24 + .21 * t * t) * behindText + .24 * (noise(u, v) - .5);
+        const cut = weight - (.24 + .21 * t * t) * cover + .24 * (noise(u, v) - .5);
         if (cut > .26) {
           const deepCut = cut > (v < top ? .57 : t > .92 ? .68 : .84);
           dot(u, v, deepCut ? shade : cut > .45 ? drift : frost);
