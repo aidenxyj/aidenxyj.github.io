@@ -547,7 +547,7 @@
 
       // Let the slower trails overlap. Draw every active crossing into
       // one brightness map so the lake sees all of them on the same frame.
-      const interval = 1.5, crossing = 5.4, jitter = .85, fadeEnd = 1.34;
+      const interval = 3, crossing = 5.4, jitter = .85, fadeEnd = 1.34;
       const time = still.matches ? .68 * crossing : elapsed - .5;
       if (time < 0) return;
       const latest = still.matches ? 0 : Math.floor(time / interval);
