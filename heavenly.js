@@ -164,24 +164,22 @@
       return path.reverse();
     }
 
-    // The floor widens toward the viewer but stays level all the way
-    // to the lake. Only the two banks gain height.
+    // Looking downhill from the near lip. A traverse across the run
+    // stays level, and the banks rise above the grade toward the lake.
     const halfRun = y => w * (.08 + .105 * y / h);
     const bankEdge = (side, y) => w / 2 + side * halfRun(y);
     const bankSide = (x, y) => x < bankEdge(-1, y) ? -1 : x > bankEdge(1, y) ? 1 : 0;
     function elevation(x, y) {
+      const floorHeight = .44 * y;
       const side = bankSide(x, y);
-      if (!side) return 0;
+      if (!side) return floorHeight;
       const bank = side * (x - bankEdge(side, y)) / (w / 2 - halfRun(y));
-      return min(.21 * w, .36 * h) * (.65 + .55 * y / h) * bank ** 1.55;
+      return floorHeight + min(.21 * w, .36 * h) * (.65 + .55 * y / h) * bank ** 1.55;
     }
     function skiMode(ax, ay, bx, by) {
-      const a = elevation(ax, ay), b = elevation(bx, by);
-      if (!a && !b) return 'flat';
-      if (!a) return 'up';
-      if (!b) return 'down';
-      const rise = b - a;
-      const level = max(3, Math.hypot(bx - ax, by - ay) * .095);
+      const rise = elevation(bx, by) - elevation(ax, ay);
+      // Allow a little aiming error when traversing the same contour.
+      const level = max(1, Math.hypot(bx - ax, (by - ay) * 1.6) * .08);
       return Math.abs(rise) <= level ? 'flat' : rise > 0 ? 'up' : 'down';
     }
 
@@ -196,7 +194,7 @@
         const a = ax - bankEdge(side, ay);
         const b = bx - bankEdge(side, by);
         const y = round(mix(ay, by, a / (a - b)));
-        // Round inward so both ends of the traverse lie on level snow.
+        // Round inward so both ends of the traverse lie on the floor.
         // Stay on the floor if the exact crossing is blocked by a fir.
         for (let row = y; row < h - 2; row++) {
           const edge = bankEdge(side, row);
@@ -204,11 +202,20 @@
           if (row < foreground[x]) continue;
           while (side * (x - w / 2) > 0 && !safe(x, row, 2)) x -= side;
           if (!safe(x, row)) continue;
-          if ((x !== ax || row !== ay) && (x !== bx || row !== by)) stops.push([x, row]);
+          // Don't change equipment for a bank crossing within a step
+          // of either endpoint, e.g. the planted skis on narrow screens.
+          if (Math.hypot(x - ax, (row - ay) * 1.6) >= 6 &&
+              Math.hypot(x - bx, (row - by) * 1.6) >= 6) stops.push([x, row]);
           break;
         }
       }
-      return stops;
+      // A diagonal can run downhill across an edge. Give it one
+      // continuous set of turns until the grade actually changes.
+      return stops.filter(([x, y], i) => {
+        const before = stops[i - 1] || [ax, ay];
+        const after = stops[i + 1] || [bx, by];
+        return skiMode(...before, x, y) !== skiMode(x, y, ...after);
+      });
     }
 
     // Carve in the snow plane, then foreshorten the result just like the
@@ -967,35 +974,86 @@
     slope(drift, 1.02,1.434, .96,1.522, .912,1.77, .91,2.19, 1.02,2.412);
 
     // Carry the same broken strokes across the banks and the sunlit floor.
-    // The strokes flatten as the slope levels out in the middle.
+    // The strokes get closer together on the far side of the roll.
     function snowGrain(u, v) {
       const row = floor(v);
       return mix(rolling(u, row), rolling(u, row + 1), smooth(v - row));
     }
     for (let x = 0; x < w; x++) {
       const side = min(x, w - x);
-      const incline = .102 * w * sin(Math.PI * x / w) + 2 * rolling(x / 37, 35);
-      const edge = smooth((margin - side + 2) / 30);
+      const u = x / w;
+      const incline = -.092 * min(w, h) * sin(Math.PI * u) + 2 * rolling(x / 37, 35);
+      // The near ridge sweeps across the foot of the run. Break up its
+      // outline with the same patches of blown snow as the banks above.
+      const rim = bottom + (h - bottom) * (.61 + .32 * sin(6.5 * u + 2.31)
+        + .085 * sin(13 * u + 1.8)) + 4 * (rolling(x / 32, 42) - .5);
+      const edge = smooth((margin - side + 25) / 66);
       const highlights = .18 + .15 * leftShoulder(x);
+      const roll = saddle + (h - saddle) * (.14 + .055 * sin(10 * x / w - 1)
+        + .028 * sin(23 * x / w + .7)) + 4 * (rolling(x / 28, 39) - .5);
       for (let y = crest[x]; y < h; y++) {
-        const stroke = snowGrain(x / 13, (y - incline) / 2.3);
+        const distance = (y - saddle) / (h - saddle);
+        const stroke = snowGrain(x / 13, (y - incline) / 2.3 + 9 * smooth(distance * 3));
         const grain = noise(x, y) - .5;
         const k = clamp(x + round(6 * (stroke - .5) + grain), 0, w - 1);
         const row = clamp(y + round(4 * (rolling(x / 7, y) - .5) + grain), crest[k], h - 1);
-        const tone = slopes[row * w + k];
+        let tone = slopes[row * w + k];
         const value = stroke + grain * .28;
+        // Let the sunlit lip overlap the colder, more distant snow.
+        const hollow = (roll - y) / (h - saddle) + .06 * (value - .5);
+        if (hollow > 0) tone = max(tone, hollow > .055 ? 2 : 1);
+        const fall = (rim - y) / (h - saddle);
+        if (fall > 0) {
+          const drop = .24 + .128 * (value - .5) - fall;
+          if (drop > 0) tone = max(tone, drop < .085 ? 1 : drop < .218 ? 2 : 3);
+        } else {
+          const near = value - fall * 3.6;
+          tone = near > 1.14 ? 2 : near > .89 ? 1 : 0;
+        }
         if (!tone) {
           // Break up the highlights in broad patches without a boundary around the bio.
           const trace = value + .86 * snowGrain(x / 46, (y - incline) / 10);
           if (trace > 1.19) pixels[y * w + x] = trace > 1.55 ? frost : powder;
           continue;
         }
-        const contrast = max(edge, smooth((top - y) / 15));
+        const contrast = clamp(max(edge, smooth((top - y + 9) / 24),
+          smooth((y - bottom + 4) / 22)) + .48 * (value - .5), 0, 1);
         const cut = value < (tone === 1 ? .42 : highlights);
         const accent = cut ? -1 : value > .95 ? contrast : 0;
         const shadeIndex = clamp(round(1 + (tone - 1) * contrast + accent), 0, 3);
         const pale = shadeIndex === 1 && value + contrast < .74;
         pixels[y * w + x] = pale ? powder : palette[shadeIndex];
+      }
+    }
+
+    // Old turns under fresh powder. Foreshorten both the spacing of the
+    // bends and the width of the tracks as they drop toward the pass.
+    const span = min(w, h * 1.65);
+    const samples = max(w, h) * 6;
+    for (let i = 0; i <= samples * 1.02; i++) {
+      const t = i / samples;
+      const turn = 13 * (t - .616);
+      const width = span * (.025 + .23 * t);
+      const x = w / 2 - width * Math.cos(turn);
+      const y = mix(.89 * top, h, t * t);
+      const dx = 13 * width * sin(turn) - span * .23 * Math.cos(turn);
+      const dy = 1.6 * (h - .89 * top) * 2 * t;
+      const length = Math.hypot(dx, dy);
+      const gauge = max(.85, (.002 + .008 * t * t + .004 * smooth((t - .91) / .12)) * span);
+      const weight = .46 + .28 * t * t + .22 * rolling(t * 42, 701);
+      for (const side of [-1, 1]) {
+        const u = round(x + side * gauge * dy / length);
+        const v = round(y - side * gauge * dx / (1.6 * length));
+        if (v < crest[u] || v >= h) continue;
+        const behindText = smooth((min(u, w - u) - margin + 30) / 36)
+          * smooth((v - top + 20) / 22) * smooth((bottom - v + 30) / 30);
+        const cut = weight - (.24 + .21 * t * t) * behindText + .24 * (noise(u, v) - .5);
+        if (cut > .26) {
+          const deepCut = cut > (v < top ? .57 : t > .92 ? .68 : .84);
+          dot(u, v, deepCut ? shade : cut > .45 ? drift : frost);
+          if (cut > .42) dot(u, v + 1, white);
+          if (cut > .74) dot(u, v - 1, drift);
+        }
       }
     }
 
@@ -1011,14 +1069,271 @@
       }
     }
 
+    // The lift descends toward the pass. Both tracks share one
+    // vanishing point, so the seats, towers and gaps all shrink together.
+    function chairlift() {
+      const end = .354 * w, span = .257 * w;
+      const level = top * .91, lift = min(.31 * top, span * .54);
+      const spread = min(span * .148, .058 * h);
+      const pitch = min(.6 * h - level, span * .68);
+      const towers = [2, 1, .44, .238, .146];
+      const last = towers.at(-1);
+
+      function line(ax, ay, bx, by, color, plot = dot) {
+        const steps = max(1, ceil(max(Math.abs(bx - ax), Math.abs(by - ay))));
+        for (let i = 0; i <= steps; i++) plot(round(mix(ax, bx, i / steps)), round(mix(ay, by, i / steps)), color);
+      }
+
+      // Seats and wheels follow the same sagging rope. Its two strands
+      // converge in the distance, with the return strand behind the towers.
+      function cable(x, side) {
+        const scale = clamp((end - x) / (span - side * spread), last, towers[0]);
+        let i = 1;
+        while (towers[i] > scale) i++;
+        const near = towers[i - 1], far = towers[i];
+        const sag = (near - scale) * (scale - far) / (near - far);
+        return round(level - lift * (scale - .39 * sag));
+      }
+      function groundAt(x, scale) {
+        // Keep the footings above the lettering on narrow screens.
+        const room = smooth((margin - x - 5) / 30);
+        return round(level + mix(top * .043, pitch, room) * scale);
+      }
+
+      // A tapered steel column, with a sunlit edge and a snow-covered
+      // footing. At the farther towers these details merge into one stroke.
+      for (const scale of towers.slice(1)) {
+        const x = round(end - span * scale);
+        const y = groundAt(x, scale);
+        const high = round(level - lift * scale);
+        const r = round(spread * scale);
+        const half = round(r * .104);
+        const dark = scale < .42 ? slate : pine;
+        const shadowLength = (y - high) * .72;
+        for (let j = 0; j < shadowLength; j++) {
+          const t = j / shadowLength;
+          const row = y + .22 * j;
+          const width = round(half * (.86 - .48 * t));
+          const strength = smooth((margin - x - j) / 26);
+          for (let k = -width; k <= width; k++) {
+            if (noise(j, k) < strength) dot(x + j, row + k, t < .27 && strength > .85 ? shade : drift);
+          }
+        }
+        // The crossarm casts a thin, foreshortened bar across the shaft.
+        const tip = x + shadowLength;
+        if (tip + r * .54 < margin) {
+          line(tip - r * .54, y + .22 * shadowLength - r * .27,
+            tip + r * .54, y + .22 * shadowLength + r * .27, drift);
+        }
+
+        treeId = 0;
+        treeBase = y;
+        const foot = round(r * .49);
+        for (let j = high; j < y; j++) {
+          const t = (j - high) / (y - high);
+          const a = round(r * (.055 + .049 * t));
+          const b = round(r * (.071 + .033 * t));
+          stripe(x - a, j, a + b + 1, dark);
+          if (a) stripe(x - a, j, a, slate);
+          if (a + b > 2) {
+            dot(x - a, j, haze);
+            dot(x + b, j, ink);
+            // Flush joints and the narrow ladder on the shaded side.
+            if (r >= 18) {
+              if (j === round(high + .56 * (y - high))) stripe(x - a, j, a + b + 1, foothill);
+              if ((j - high) % 5 === 0) dot(x + b + 1, j, slate);
+              dot(x + b + 2, j, firLight);
+            }
+          }
+          if (j >= y - foot && half) {
+            stripe(x - half - 1, j, 2 * half + 3, firShade);
+            stripe(x - half - 1, j, half + 1, slate);
+            dot(x - half - 1, j, blue);
+            if (j === y - foot) stripe(x - half - 1, j, half + 2, shade);
+          }
+        }
+
+        // Triangular braces join a capped crossarm. Each end supports
+        // a short pair of roller wheels aligned with the local rope angle.
+        const beam = high - round(.15 * r);
+        for (const side of [-1, 1]) {
+          const at = round(end - (span - side * spread) * scale);
+          line(x, high + .48 * r, x + side * r * .74, beam, dark);
+          if (r > 12) line(x, high + .4 * r, x + side * r * .73, beam, slate);
+          line(at, beam, at, high, dark);
+          const len = round(.21 * r);
+          for (let i = -len; i <= len; i++) {
+            const row = cable(at + i, side);
+            dot(at + i, row - 1, dark);
+            if (r >= 10 && (i + len) % 3 !== 2) dot(at + i, row + 1, ink);
+          }
+        }
+        for (let j = 0; j < max(1, round(.12 * r)); j++) {
+          stripe(x - r, beam + j, 2 * r + 1, j ? dark : slate);
+        }
+        if (r > 4) stripe(x - r + 1, beam - 1, 2 * r - 1, drift);
+        if (r > 12) {
+          stripe(x - 2, beam - 3, 5, pine);
+          stripe(x - 1, beam - 2, 4, slate);
+          stripe(x - 2, beam - 4, 4, frost);
+        }
+        treeBase = null;
+        // Wind-packed snow banks up against the base at uneven heights.
+        const bank = 2 * half + 3;
+        for (let j = -bank; j <= bank; j++) {
+          const rise = round((1 - (j / bank) ** 2) * half * (1.3 - .55 * j / bank + .3 * noise(x + j, y)));
+          for (let k = 0; k <= rise; k++) {
+            dot(x + j, y - k, k === rise ? white : j - k < 0 ? frost : drift);
+          }
+        }
+      }
+      for (const side of [-1, 1]) {
+        for (let x = 0; x <= end - (span - side * spread) * last; x++) {
+          dot(x, cable(x, side), x > end - .36 * span ? slate : pine);
+        }
+      }
+
+      function chair(x, y, size, side, swing) {
+        const r = round(size);
+        const front = side < 0;
+        const frame = tint(r > 4 ? ink : pine);
+        const snow = tint(drift);
+        // A chair on the far cable disappears behind the steel column.
+        function put(u, v, color) {
+          const p = v * w + u;
+          if (depth[p] && (front || owners[p])) return;
+          dot(u, v + skyRows, color);
+        }
+        function rail(ax, ay, bx, by, color = frame) {
+          line(ax, ay, bx, by, color, put);
+        }
+        const seat = y + round(2.42 * size);
+        if (r < 4) {
+          rail(x, y, x, seat);
+          rail(x - r, seat, x + r, seat);
+          if (r > 1) {
+            rail(x - r, seat - 1, x + r, seat - 1, tint(slate));
+            rail(x - r, seat - 2, x + r, seat - 2, snow);
+          }
+          return;
+        }
+
+        // Only the grip is fixed to the rope. The bent hanger carries
+        // the bench at a slight angle, revealing the side of the seat.
+        const cx = x + round(swing * size);
+        const bar = y + round(.86 * size);
+        const elbow = x - side * round(.22 * size);
+        const grip = max(1, round(size * .19));
+        rail(x - grip, y - 1, x + grip, y);
+        rail(x, y, elbow, y + .25 * size);
+        rail(elbow, y + .25 * size, cx, bar);
+        if (r > 7) rail(elbow - 1, y + .25 * size, cx - 1, bar, tint(slate));
+
+        const depthX = round(.31 * size);
+        const depthY = round(.21 * size);
+        const lean = round(.085 * size);
+        const left = cx - r, right = cx + r;
+        const backL = left + (front ? depthX : 0);
+        const backR = right - (front ? 0 : depthX);
+        const back = seat - round(size * .46);
+        const topL = backL + round(size * .27), topR = backR - round(size * .27);
+        rail(cx, bar, topL, bar + 1);
+        rail(cx, bar, topR, bar + 1 + lean);
+        for (const sign of [-1, 1]) {
+          const a = sign < 0 ? topL : topR;
+          const b = sign < 0 ? backL : backR;
+          const v = bar + 1 + (sign > 0 ? lean : 0);
+          rail(a, v, b, v + .24 * size);
+          rail(b, v + .24 * size, b, seat + sign * lean);
+        }
+        // Separate pads, a darker underside, and a thin rim of snow.
+        const cushion = tint(front ? foothill : firLight);
+        for (let u = backL; u <= backR; u++) {
+          const t = (u - backL) / (backR - backL);
+          const dy = round((2 * t - 1) * lean);
+          const seam = r > 6 && Math.abs(t * 3 - round(t * 3)) < 1.5 / (backR - backL);
+          const edge = seat + dy - (front ? depthY : 0);
+          put(u, back + dy - (front ? depthY : 0), snow);
+          for (let k = edge - (seat - back) + 1; k < edge; k++) put(u, k, seam ? frame : cushion);
+          if (front) rail(u, edge, u - depthX, edge + depthY, tint(haze));
+          if (!front) put(u, seat + dy, frame);
+        }
+        const noseL = backL + side * depthX, noseR = backR + side * depthX;
+        const lip = seat - (front ? 0 : depthY);
+        if (front) {
+          rail(noseL, lip - lean, noseR, lip + lean);
+          rail(noseL, lip - lean - 1, noseR, lip + lean - 1, snow);
+        } else {
+          rail(backR, lip + lean, noseR, lip + lean, tint(slate));
+          rail(backL + 1, seat - lean - 1, backR - 1, seat + lean - 1, tint(pine));
+        }
+        // The near armrest turns down over the front edge of the seat.
+        const corner = front ? backL : backR;
+        const nose = front ? noseL : noseR;
+        rail(corner, back + side * lean, nose, back + side * lean - side * depthY);
+        rail(nose, back + side * lean - side * depthY, nose, lip + side * lean);
+        rail(corner, seat + side * lean, nose, lip + side * lean);
+        if (front && r >= 6) {
+          const foot = seat + round(.34 * size);
+          for (const t of [-.4, .4]) {
+            const u = cx + t * size - .5 * depthX;
+            const dy = round(t * lean * 2);
+            rail(u, seat + dy - 1, u - grip, foot + dy);
+            rail(u - 2 * grip, foot + dy, u, foot + dy);
+          }
+        }
+      }
+
+      function chairShadow(x, y, size, scale) {
+        const ground = groundAt(x, scale);
+        const cast = .72 * (ground - y - 2.42 * size);
+        const u = round(x + cast), v = round(ground + .22 * cast);
+        if (cast < 1 || u < 0 || u >= margin || v >= h - skyRows) return;
+        const opacity = .42 * smooth((margin - u) / 28) * smooth(size / 6);
+        const color = tint(shade);
+        function shadowPixel(i, j) {
+          if (i >= 0 && j >= crest[i] && j < h - skyRows && !depth[j * w + i]) {
+            paint(i, j + skyRows, color, opacity);
+          }
+        }
+        const width = round(size * .69);
+        for (let i = -width; i <= width; i++) {
+          const row = v + round(.22 * i);
+          for (let j = 0; j < size * .35; j++) shadowPixel(u + i, row + j);
+        }
+        line(u, v, u + 1.6 * size, v + .35 * size, color, shadowPixel);
+      }
+
+      return seconds => {
+        // Even spacing in world space. Draw each row far to near.
+        const gap = 1.32, phase = seconds * .022 % gap;
+        for (const side of [-1, 1]) {
+          const offset = ((side > 0 ? .28 : .82) + gap + side * phase) % gap;
+          const reach = span - side * spread;
+          for (let i = floor((1 / last - .5 - offset) / gap); i >= 0; i--) {
+            const d = .5 + offset + i * gap;
+            const scale = 1 / d;
+            const x = round(end - reach * scale);
+            const size = spread * .44 * scale * smooth((scale - last) / .08);
+            const y = cable(x, side);
+            if (size > 2) chairShadow(x, y, size, scale);
+            if (x + size < -1 || size < .5) continue;
+            const swing = .055 * sin(seconds * 1.9 + 4 * d) - .022 * side;
+            chair(x, y, size, side, swing);
+          }
+        }
+      };
+    }
+
     // Lay out whole stands of firs around a widening run. Each tree and
     // shadow is placed before drawing so no branches need to be cut away.
     const trees = [];
     const th = min(h, w * 1.2);
-    function tree(x, y, size, frontRow) {
+    function tree(x, y, size, frontRow, id = seed) {
       x = round(x);
       y = round(y);
-      size = round(size);
+      // A fir farther down the run occupies less of the view.
+      size = round(size * (.69 + .44 * smooth((y / h - .56) / .44)));
       const left = x < w / 2;
       const room = (left ? margin - x : x - (w - margin)) - 6;
       if (y > bottom && room < size * .3) size = min(size, floor((y - bottom - 6) * (.6 + .36 * rand())));
@@ -1030,23 +1345,31 @@
       // heights in view. Farther up the run only the tallest firs qualify.
       const inView = min(y, h) - (y - size);
       const climbable = inView >= (frontRow ? max(36, th * .10) : max(60, th * .22));
-      trees.push({ id: seed, x, y, size, shadeSize, branches: climbable ? [] : null });
+      trees.push({ id, x, y, size, shadeSize, branches: climbable ? [] : null });
     }
     seed = 104;
     for (const [u, v, height, count] of [
       [.01, .61, .19, 9], [.135, .65, .13, 6], [.18, .72, .1, 3],
       [.89, .57, .13, 5], [.98, .67, .24, 12], [.81, .74, .14, 4],
-      [.035, .82, .17, 8], [.19, .86, .13, 5], [.30, .8, .09, 3],
+      [.035, .82, .17, 8], [.19, .86, .13, 5], [.245, .8, .09, 3],
       [.96, .81, .19, 10], [.28, .965, .18, 3], [.025, 1.03, .38, 8],
-      [.13, .98, .21, 4], [.91, .99, .28, 8], [1.01, .95, .39, 5], [.77, .91, .12, 3]
+      [.13, .98, .21, 4], [.91, .99, .28, 8], [1.01, .95, .39, 5], [.80, .91, .12, 3],
+      [.24, .54, .082, 6], [.29, .50, .056, 3], [.21, .61, .112, 5],
+      [.77, .56, .09, 5], [.735, .505, .058, 6], [.84, .65, .105, 6],
+      [.16, 1.085, .35, 5], [.837, 1.06, .31, 4],
+      [.047, 1.13, .47, 4], [.931, 1.12, .50, 3]
     ]) {
       for (let i = 0; i < count * min(w / 560, 1.12); i++) {
         tree(w * (u + (rand() - .5) * .142), h * (v + (rand() - .5) * .08),
           th * height * (.4 + rand() * .63), v >= .9);
       }
     }
+    // Fixed foreground trees need their own IDs outside the seeded stands.
+    tree(.154 * w, 1.21 * h, .47 * th, true, 1);
+    tree(.889 * w, 1.14 * h, .50 * th, true, 2);
     trees.sort((a, b) => a.y - b.y);
     for (const { x, y, shadeSize } of trees) shadow(x, y, shadeSize, shadeSize < th * .13 ? drift : shade);
+    const drawChairs = chairlift();
     for (const { id, x, y, size, branches } of trees) {
       treeId = id;
       const near = size > th * .13;
@@ -1330,6 +1653,7 @@
         const color = light ? (gleam > .94 ? light.glint : light.ripple) : (gleam > .94 ? sky : blue);
         if (gleam > .2) stripe(r.x, r.y, r.len * gleam, color);
       }
+      drawChairs(still.matches ? 0 : seconds);
       snowfall(still.matches ? 0 : seconds);
       if (cat) drawCat(seconds);
       if (drawLake) drawLake(background, pixels, still.matches ? 0 : seconds, change);
@@ -1497,7 +1821,7 @@
 
   // Listen through the transparent page, preserving links, scrolling and selection.
   function targetAt(event) {
-    if (reading || !scene || event.target.closest('a, button, input, textarea, select, dialog, .edge-slider')) return;
+    if (reading || !scene || event.target.closest('a, button, input, textarea, select, dialog, .sky-clock')) return;
     const rect = canvas.getBoundingClientRect();
     const x = floor((event.clientX - rect.left) * canvas.width / rect.width);
     const y = floor((event.clientY - rect.top) * canvas.height / rect.height);

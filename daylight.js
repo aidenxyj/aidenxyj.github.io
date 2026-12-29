@@ -165,9 +165,16 @@
     }
 
     zone.addEventListener('focus', () => { activeSlider = zone; readout(); });
-    zone.addEventListener('click', event => event.stopPropagation());
+    // The snow in the bottom strip is still a destination. Let a tap
+    // reach the scene, but consume the click generated after a drag.
+    let snowTap = false;
+    zone.addEventListener('click', event => {
+      if (!snowTap) event.stopPropagation();
+      snowTap = false;
+    });
     zone.addEventListener('pointerdown', event => {
       if (drag || !event.isPrimary || event.button !== 0) return;
+      snowTap = false;
       event.preventDefault();
       zone.setPointerCapture(event.pointerId);
       drag = { id: event.pointerId, x: event.clientX, y: event.clientY, original: current(), width: zone.clientWidth };
@@ -184,6 +191,8 @@
       if (drag?.id !== event.pointerId) return;
       move(event);
       const { active } = drag;
+      snowTap = name === 'snowfall' && !active &&
+        Math.hypot(event.clientX - drag.x, event.clientY - drag.y) < 8;
       drag = null;
       if (active) { change(value); save(); }
     });
