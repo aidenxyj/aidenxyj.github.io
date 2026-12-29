@@ -59,8 +59,35 @@ body {
 }
 
 .heavenly h1 {
-  font: 400 35px/48px "Caveat", cursive;
+  font: italic 400 35px/48px "Times New Roman", Times, serif;
   margin-bottom: 12px;
+}
+
+.home.handwritten {
+  font-family: "Klee One", sans-serif;
+}
+
+.heavenly .handwritten h1 {
+  font-family: "Caveat", cursive;
+  font-style: normal;
+}
+
+#font-toggle {
+  display: block;
+  width: fit-content;
+  touch-action: manipulation;
+}
+
+.home.shattering > * { opacity: 0; }
+.handwritten.shattering #font-toggle::after {
+  content: "";
+  position: absolute;
+  inset: 0 -35px 0 0;
+}
+.type-pixels {
+  position: absolute;
+  pointer-events: none;
+  z-index: 2;
 }
 
 .heavenly p {
@@ -71,39 +98,32 @@ body {
   white-space: nowrap;
 }
 
-.sky-word {
+.home button {
   appearance: none;
   padding: 0;
   border: 0;
   background: transparent;
   color: inherit;
   font: inherit;
-  font-style: italic;
   cursor: pointer;
   -webkit-tap-highlight-color: transparent;
 }
 
-.sky-word:focus-visible {
+a,
+.home .sky-word {
+  color: inherit;
+  font-style: italic;
+  text-decoration: none;
+}
+
+a:focus-visible,
+.home button:focus-visible {
   outline: 1px dotted currentColor;
   outline-offset: 2px;
 }
 
 .heavenly p:not(:last-of-type) {
   margin-bottom: 17px;
-}
-
-.heavenly a,
-.heavenly a:hover {
-  /* Slate peaks and distant trees from the landscape palette. */
-  color: var(--page-link, #4c728d);
-  text-decoration-color: var(--page-line, #7294af);
-  text-decoration-thickness: 1px;
-  text-underline-offset: 4px;
-}
-
-.heavenly a:focus-visible {
-  color: var(--page-ink, #255683);
-  text-decoration-color: currentColor;
 }
 
 .heavenly nav.social {
@@ -138,6 +158,7 @@ body {
 
   /* On phones the last line of the bio leaves no space beside it for skis. */
   .heavenly p:has(#standing) {
+    min-height: 3lh;
     margin-bottom: 56px;
   }
 
@@ -145,6 +166,15 @@ body {
     column-gap: 11px;
     margin-top: 8px;
   }
+}
+
+/* Keep the ski clearing at the same height when the wider face wraps. */
+@media (max-width: 480px) {
+  .heavenly p:first-of-type { min-height: 2lh; }
+}
+
+@media (max-width: 365px) {
+  .heavenly p:has(#standing) { min-height: 4lh; }
 }
 
 @media (max-width: 385px) {
@@ -184,7 +214,7 @@ body {
   height: clamp(44px, 6svh, 60px);
 }
 /* A link can pass through the bottom strip on a short or scrolled page. */
-.heavenly .home :is(a, .sky-word) {
+.heavenly .home :is(a, button) {
   position: relative;
   z-index: 2;
 }
@@ -217,6 +247,55 @@ body {
 
 #lake { image-rendering: auto; }
 
+/* Keep the bio in place while the animation takes over the viewport. */
+#campfire-show {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  max-height: none;
+  background: transparent;
+  border: 0;
+  overflow: hidden;
+  overscroll-behavior: contain;
+  touch-action: none;
+}
+#campfire-show::backdrop { background: transparent; }
+#campfire-show canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  image-rendering: pixelated;
+}
+.film-controls {
+  position: absolute;
+  bottom: max(16px, env(safe-area-inset-bottom));
+  right: max(16px, env(safe-area-inset-right));
+  display: flex;
+  gap: 8px;
+}
+.film-controls button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 40px;
+  background: #08152999;
+  color: #fff;
+  border: 1px solid #e2f3ff66;
+  border-radius: 20px;
+  cursor: pointer;
+}
+.film-controls button:is(:hover, :focus-visible) { background: #081529e6; }
+.film-controls button:focus-visible { outline: 1px solid #fff; outline-offset: 2px; }
+#film-sound[aria-pressed="false"] .on,
+#film-sound[aria-pressed="true"] .off { display: none; }
+.dodging:not(.returning) .home { opacity: 0; }
+@media (prefers-reduced-motion: no-preference) {
+  .heavenly .home { transition: opacity .34s; }
+}
+
 h1 {
   font-size: 18pt;
   font-weight: normal;
@@ -231,11 +310,6 @@ h2 {
 
 p {
   margin-bottom: 12px;
-}
-
-a, a:hover, .sky-toggle {
-  color: #0000ee;
-  text-decoration: underline;
 }
 
 nav {
@@ -254,19 +328,12 @@ nav.social {
   gap: 14px;
 }
 
-.back, .back:hover, .back:active, .back:focus, .back:visited {
-  color: inherit;
-  text-decoration: none;
-  -webkit-tap-highlight-color: transparent;
-}
-
 .back {
   display: inline-flex;
   align-items: center;
   gap: 4px;
   margin-bottom: 24px;
-  text-decoration: none;
-  color: inherit;
+  -webkit-tap-highlight-color: transparent;
 }
 
 /* Bookshelf */
@@ -394,6 +461,8 @@ summary .count {
   border: 0;
   padding: 0;
   font: inherit;
+  font-style: italic;
+  color: inherit;
   cursor: pointer;
 }
 
@@ -414,14 +483,6 @@ html.sunset {
 
 html.sunset body {
   text-shadow: 0 0 4px #000, 0 0 10px rgba(0, 0, 0, .7);
-}
-
-html.night a, html.night a:hover, html.night .sky-toggle {
-  color: #fff;
-}
-
-html.night .back, html.night .back:hover {
-  color: #e6e9f0;
 }
 
 html.night .reading-search {

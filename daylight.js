@@ -97,8 +97,20 @@
 
   // Both edges use relative drags. Keep vertical scrolling and pinch zoom
   // available, and commit only completed gestures to this tab's session.
-  let activeSlider, clock, snowfall, skyScene;
+  let activeSlider, clock, snowfall, skyScene, fadingStars;
   const still = matchMedia('(prefers-reduced-motion: reduce)');
+  const skyWords = document.querySelectorAll('button[data-sky]');
+  function setScene(scene, pauseSnow = scene?.stars ?? false) {
+    if (skyScene?.stars && scene && !scene.stars && !still.matches) {
+      // Keep the same meteor paths and lake reflections during their fade.
+      fadingStars = { scene: skyScene, start: scene.start, resumeSnow: snowfall.paused };
+    } else if (!scene || scene.stars) fadingStars = null;
+    skyScene = scene;
+    snowfall.pause(pauseSnow);
+    for (const word of skyWords) {
+      word.setAttribute('aria-pressed', String(scene?.stars === (word.dataset.sky === 'stars')));
+    }
+  }
   function edgeSlider(redraw, { name, label, key, initial, maximum, describe, slide, step }) {
     const zone = document.createElement('div');
     zone.className = 'edge-slider ' + name;
@@ -238,9 +250,14 @@
         if (key === 'ArrowRight') return value + delta;
       }
     });
-    for (const word of document.querySelectorAll('.sky-word')) {
+    for (const word of skyWords) {
       word.addEventListener('click', () => {
         const stars = word.dataset.sky === 'stars';
+        if (skyScene?.stars === stars) {
+          setScene({ returning: true, offset: 0, start: performance.now() });
+          clock.select(0);
+          return;
+        }
         const now = Date.now(), shown = now + clock.value;
         const [h, m] = format.format(shown).split(':').map(Number);
         // Search the displayed Tahoe afternoon for the descending sun.
@@ -252,8 +269,7 @@
           else hi = mid;
         }
         const offset = round((lo + hi) / 2 - now);
-        skyScene = { stars, offset, start: performance.now() };
-        snowfall.pause(stars);
+        setScene({ stars, offset, start: performance.now() });
         if (scrollY > 0) window.scrollTo({ top: 0, behavior: still.matches ? 'instant' : 'smooth' });
         clock.select(offset);
       });
@@ -279,13 +295,13 @@
         if (key === 'End') return 100;
       }
     });
-    // Carry a clear night through the bookshelf window and back. A reload
+    // Carry either shortcut through the bookshelf window and back. A reload
     // resets the clock offset, so it also returns to the ordinary weather.
-    const key = 'tahoe-meteors';
+    const key = 'tahoe-sky-scene';
     window.addEventListener('pagehide', () => {
       try {
-        if (skyScene?.stars) {
-          sessionStorage.setItem(key, JSON.stringify({ offset: skyScene.offset,
+        if (skyScene && !skyScene.returning) {
+          sessionStorage.setItem(key, JSON.stringify({ stars: skyScene.stars, offset: skyScene.offset,
             start: performance.timeOrigin + skyScene.start + .72 * (skyScene.duration ?? 0),
             paused: snowfall.paused }));
         } else sessionStorage.removeItem(key);
@@ -295,9 +311,8 @@
       try {
         const saved = JSON.parse(sessionStorage.getItem(key));
         if (saved && clock.value && saved.offset === clock.value) {
-          skyScene = { stars: true, offset: saved.offset, start: saved.start - performance.timeOrigin,
-            duration: 0, done: true };
-          snowfall.pause(saved.paused);
+          setScene({ stars: saved.stars, offset: saved.offset, start: saved.start - performance.timeOrigin,
+            duration: 0, done: true }, saved.paused);
           activeSlider = clock.zone;
         }
       } catch { /* Ignore unavailable or invalid session data. */ }
@@ -342,8 +357,7 @@
       now += clock?.value ?? 0;
       // A manual change of time immediately takes over from either shortcut.
       if (skyScene && skyScene.offset !== clock.value) {
-        skyScene = null;
-        snowfall.pause(false);
+        setScene(null);
       }
       const tick = Math.floor(now / 10000);
       if (lastTick === tick && (!skyScene || skyScene.done)) return;
@@ -351,8 +365,7 @@
       let angle = min(18, max(-12, altitude));
       // A tab left open overnight follows the clock into daylight.
       if (skyScene?.stars && skyScene.done && angle >= -4) {
-        skyScene = null;
-        snowfall.pause(false);
+        setScene(null);
       }
       // Travel only through the visible range of sun angles. Use the
       // existing scene loop, even if the reader changes their mind mid-fade.
@@ -360,14 +373,29 @@
         const scene = skyScene;
         if (scene.from === undefined) {
           scene.from = lastAngle ?? angle;
-          scene.duration = min(1850, abs(angle - scene.from) * 55 + 450);
-          if (abs(angle - scene.from) < .1 || still.matches) scene.duration = 0;
+          scene.fromMorning = wasMorning ?? morning;
+          // The two horizons are on opposite sides of the lake. Change
+          // sides only while the sun is below the ridge or above the frame.
+          if (scene.fromMorning !== morning) {
+            scene.turn = angle + scene.from < 6 ? -12 : 18;
+          }
+          const distance = scene.turn == null ? abs(angle - scene.from) :
+            abs(scene.turn - scene.from) + abs(angle - scene.turn);
+          scene.duration = distance < .1 || still.matches ? 0 : min(2100, distance * 55 + 450);
         }
         const t = scene.duration && !still.matches ? (performance.now() - scene.start) / scene.duration : 1;
         if (t < 1) {
-          angle = scene.from + (angle - scene.from) * smooth(t);
-          morning = wasMorning && scene.stars;
-        } else scene.done = true;
+          const p = smooth(t);
+          if (scene.turn == null) {
+            angle = scene.from + (angle - scene.from) * p;
+          } else {
+            const first = abs(scene.turn - scene.from);
+            const travel = p * (first + abs(angle - scene.turn));
+            if (travel < first) morning = scene.fromMorning;
+            angle = scene.turn + (scene.turn < 0 ? 1 : -1) * abs(travel - first);
+          }
+        } else if (scene.returning) skyScene = null;
+        else scene.done = true;
       }
       lastTick = skyScene && !skyScene.done ? undefined : tick;
       if (angle === lastAngle && morning === wasMorning) return;
@@ -491,8 +519,16 @@
     let pinpoints, trail;
     function stargaze(frame, seconds) {
       light.trail = null;
-      if (!skyScene?.stars) return;
-      const elapsed = seconds - (skyScene.start + .72 * skyScene.duration) / 1000;
+      light.snowAmount = 1;
+      const scene = skyScene?.stars ? skyScene : fadingStars?.scene;
+      if (!scene) return;
+      const sinceExit = fadingStars ? seconds - fadingStars.start / 1000 : 0;
+      if (fadingStars && (still.matches || sinceExit >= .85)) {
+        fadingStars = null;
+        return;
+      }
+      if (fadingStars?.resumeSnow) light.snowAmount = smooth(sinceExit / .85);
+      const elapsed = seconds - (scene.start + .72 * scene.duration) / 1000;
       if (!still.matches && elapsed < 0) return;
       if (!pinpoints) {
         pinpoints = [];
@@ -502,7 +538,8 @@
           pinpoints.push({ p, phase: 6 * noise(p, 718), power: noise(p, 521) });
         }
       }
-      const fade = smooth((-lastAngle - 4) / 7) * (still.matches ? 1 : smooth(elapsed / .85));
+      const fade = smooth((-lastAngle - 4) / 7) *
+        (still.matches ? 1 : smooth((elapsed - sinceExit) / .85) * (1 - smooth(sinceExit / .85)));
       for (const { p, phase, power } of pinpoints) {
         const strength = fade * (.38 + .48 * power + .12 * sin(phase + seconds * (1 + power)));
         frame[p] = blend(frame[p], power > .83 ? goldLight : star, strength);
@@ -518,7 +555,7 @@
         const age = time - n * interval - (n ? noise(n, 912) * .85 : 0);
         const duration = slowdown * (n ? .65 + noise(n, 389) * .44 : .94);
         const t = age / duration;
-        if (t < 0 || t > 1.34) continue;
+        if (age < sinceExit || t > 1.34) continue;
         if (!light.trail) {
           trail.fill(0);
           light.trail = trail;
@@ -574,9 +611,6 @@
       const css = c => '#' + c.toString(16).padStart(6, '0');
       const contrast = min(1, max(0, distance / .821));
       style.setProperty('--page-ink', distance < 0 ? '#ffffff' : css(blend(0, 0x1b2c39, smooth(contrast * 1.6))));
-      style.setProperty('--page-link', distance < 0 ? css(blend(0xffffff, 0xb8ddff, smooth(-distance / .12))) :
-        css(blend(0, 0x4c728d, contrast ** .73)));
-      style.setProperty('--page-line', distance < 0 ? '#9cb8db' : css(blend(0x132039, 0x7294af, contrast)));
     }
     return light;
   };

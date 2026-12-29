@@ -1133,22 +1133,7 @@
       field.distant = (x, y) => y >= skyline[x] && y <= min(shoreline[x], ridge(x));
       field.nearby = (x, y) => y > min(shoreline[x], ridge(x)) && y < h;
       const trunks = new Map(trees.map(tree => [tree.id, tree.x]));
-      // Measure the actual lettering, including changes in line breaks and font metrics.
-      const range = document.createRange();
-      const title = document.querySelector('.home h1');
-      range.selectNodeContents(title);
-      const name = range.getBoundingClientRect();
-      const artX = x => (x - rect.left) * w / rect.width;
-      const artY = y => (y - rect.top) * h / rect.height;
-      const nearY = round(bottom + (h - bottom) * .6);
-      const [startX, startY] = field.nearest(round(artX(name.right)) + 15, round(top + 18));
-      // Leave room for both tips, including after a resize or a drop near a
-      // tree. A planted pair should never compete with a link for a click.
-      const anchors = Array.from(document.querySelectorAll('.home a'), link => {
-        const box = link.getBoundingClientRect();
-        return [(box.left - rect.left) * w / rect.width, (box.top - rect.top) * h / rect.height,
-          (box.right - rect.left) * w / rect.width, (box.bottom - rect.top) * h / rect.height];
-      });
+      let anchors;
       function placeSkis(px, py, lines) {
         const cx = clamp(round(px), 10, w - 11), cy = clamp(round(py), 24, h - 6);
         function open(x, y) {
@@ -1168,24 +1153,51 @@
           }
         }
       }
-      const word = document.getElementById('standing').getBoundingClientRect();
-      const lines = [];
-      for (const node of document.querySelectorAll('.home p, .home nav')) {
-        range.selectNodeContents(node);
-        for (const box of range.getClientRects()) {
-          if (box.width) lines.push([artX(box.left), artY(box.top), artX(box.right), artY(box.bottom)]);
+      function measureTextSpots() {
+        const rect = canvas.getBoundingClientRect();
+        // Measure the actual lettering, including changes in line breaks and font metrics.
+        const range = document.createRange();
+        const title = document.querySelector('.home h1');
+        range.selectNodeContents(title);
+        const name = range.getBoundingClientRect();
+        const artX = x => (x - rect.left) * w / rect.width;
+        const artY = y => (y - rect.top) * h / rect.height;
+        const [startX, startY] = field.nearest(round(artX(name.right)) + 15, round(top + 18));
+        // Leave room for both tips, including after a resize or a drop near a
+        // tree. A planted pair should never compete with a link for a click.
+        anchors = Array.from(document.querySelectorAll('.home a, .home button'), link => {
+          const box = link.getBoundingClientRect();
+          return [(box.left - rect.left) * w / rect.width, (box.top - rect.top) * h / rect.height,
+            (box.right - rect.left) * w / rect.width, (box.bottom - rect.top) * h / rect.height];
+        });
+        const paragraph = document.getElementById('standing').closest('p');
+        const bio = paragraph.getBoundingClientRect();
+        const lines = [];
+        for (const node of document.querySelectorAll('.home p, .home nav')) {
+          range.selectNodeContents(node);
+          for (const box of range.getClientRects()) {
+            if (box.width) lines.push([artX(box.left), artY(box.top), artX(box.right), artY(box.bottom)]);
+          }
         }
+        // The open snow beside “surface area” is clear in both faces.
+        // Phones have a reserved strip below the paragraph instead.
+        const phone = matchMedia('(max-width: 540px)').matches;
+        const sx = bio.left + bio.width * (phone ? .32 : .72);
+        const sy = phone ? bio.bottom + 51 : bio.top + 110;
+        const skiSpot = placeSkis(artX(sx), artY(sy), lines);
+        return { startX, startY, skiSpot };
       }
-      const skiSpot = placeSkis(artX((word.left + word.right) / 2), artY(word.bottom) + 33, lines);
+      const nearY = round(bottom + (h - bottom) * .6);
+      const { startX, startY, skiSpot } = measureTextSpots();
       const cat = window.createSnowCat({
         w, h, startX, startY, farY, nearY, lakeTrail, restore, ...field, skiSpot, placeSkis, tint,
         paint: (x, y, color, opacity) => paint(x, y, light && color === blue ? light.skiEdge : tint(color), opacity),
         colors: { white, frost, shade, blue, slate, ink, ginger, gingerDark, gingerLight, cream,
           ivory, innerEar, nose, eye, russet, furShadow, skiRed, skiLight }
       });
-      return { cat, field, trunks };
+      return { cat, field, trunks, measureTextSpots };
     }
-    const { cat, field, trunks } = windowView ? {} : placeCat();
+    const { cat, field, trunks, measureTextSpots } = windowView ? {} : placeCat();
 
     if (skyClock && !windowView) {
       // Follow the ridgeline, leaving the slopes below it open to the cat.
@@ -1274,7 +1286,7 @@
     });
     let lastSnow, active = 0;
     function snowfall(seconds) {
-      const count = flakeCount(snowControl?.value ?? 25);
+      const count = flakeCount((snowControl?.value ?? 25) * (light?.snowAmount ?? 1));
       const fade = lastSnow === undefined || still.matches ? 1 : 1 - Math.exp(-12 * (seconds - lastSnow));
       lastSnow = seconds;
       const breeze = seconds * .15 + .55 * sin(seconds * .33);
@@ -1326,7 +1338,7 @@
     }
 
     function drawCat(seconds) {
-      cat.draw(seconds, still.matches, reading, snowControl?.value !== 0);
+      cat.draw(seconds, still.matches, reading || film?.flying(seconds), snowControl?.value !== 0);
       // Keep trunks and the snowy edges of crossing boughs solid. Inside
       // dense needles the cat is in shade, with the branch pattern above it.
       const [x, y] = cat.position();
@@ -1352,15 +1364,22 @@
     }
     // The window reveal follows the actual tree colors, even at dusk.
     const pines = () => [ink, pine, foothill, slate, distantFir, sunlitFir].map(tint);
-    return { draw, cat, field, pines };
+    return { draw, cat, field, pines, measureTextSpots, rect };
   }
 
-  let scene, timer, interacted = false, reading = false;
+  let scene, timer, film, frame, interacted = false, reading = false;
   function animate() {
     clearTimeout(timer);
+    cancelAnimationFrame(frame);
     if (document.hidden || !scene) return;
-    const meteor = scene.draw(performance.now() / 1000);
-    if (!still.matches || scene.cat?.hasTracks()) {
+    const seconds = performance.now() / 1000;
+    if (film?.active) scene.cat.pause(seconds);
+    const meteor = !film?.coversScene(seconds) && scene.draw(seconds);
+    if (film?.active) {
+      film.draw(seconds, scene.cat);
+      if (!film.active) return closeFilm();
+      frame = requestAnimationFrame(animate);
+    } else if (!still.matches || scene.cat?.hasTracks()) {
       const delay = scene.cat?.isClimbing() || (meteor && !still.matches) ? 16 :
         scene.cat?.isWalking() ? 33 : still.matches ? 250 : 50;
       timer = setTimeout(animate, delay);
@@ -1393,9 +1412,92 @@
     return scene;
   };
 
+  const home = document.querySelector('.home');
+  const nameButton = document.getElementById('font-toggle');
+  let typeChanged = false;
+  if (nameButton) {
+    const key = 'tahoe-handwriting';
+    const select = on => {
+      if (scene && home.classList.contains('handwritten') !== on) typeChanged = true;
+      home.classList.toggle('handwritten', on);
+      nameButton.setAttribute('aria-pressed', String(on));
+    };
+    // Keep the pairing on a trip to the bookshelf. A reload starts in Times.
+    try {
+      if (performance.getEntriesByType('navigation')[0]?.type === 'reload') sessionStorage.removeItem(key);
+      select(sessionStorage.getItem(key) === 'on');
+    } catch { /* The switch also works without storage. */ }
+
+    let handwritten = home.classList.contains('handwritten');
+    nameButton.addEventListener('click', async () => {
+      handwritten = !handwritten;
+      // Wait for both faces so the name and text change in a single reflow.
+      const transition = still.matches ? null : import('./text-shatter.js').catch(() => null);
+      try {
+        if (handwritten) await Promise.all([
+          document.fonts.load('35px Caveat'), document.fonts.load('19px "Klee One"')
+        ]);
+      } catch { handwritten = false; }
+      const effect = await transition;
+      if (effect && !still.matches && !reading && !film?.active) effect.changeType(home, handwritten, select);
+      else select(handwritten);
+      try {
+        if (handwritten) sessionStorage.setItem(key, 'on');
+        else sessionStorage.removeItem(key);
+      } catch { /* Keep the choice on this page. */ }
+    });
+  }
+
+  // Load the alpine chase only on demand. Keep the cat's route, skis and
+  // weather in the live scene while the full-screen sequence is playing.
+  const campfires = document.getElementById('campfires');
+  const dialog = document.getElementById('campfire-show');
+  const effects = dialog.querySelector('canvas');
+  function closeFilm() {
+    if (!dialog.open) return;
+    film?.reset();
+    dialog.close();
+    campfires.setAttribute('aria-expanded', 'false');
+    animate();
+  }
+  campfires.addEventListener('click', async event => {
+    if (dialog.open) return closeFilm();
+    if (!scene || reading) return;
+    const bounds = canvas.getBoundingClientRect();
+    const y = bounds.top + scene.cat.position()[1] * bounds.height / canvas.height;
+    if (y < 64 || y > innerHeight - 24) window.scrollBy(0, y - innerHeight * .68);
+    campfires.setAttribute('aria-expanded', 'true');
+    // Preserve keyboard focus on return, without leaving a focus ring
+    // around the word after a touch or mouse click.
+    if (event.detail) campfires.blur();
+    dialog.showModal();
+    try {
+      const { createLasers } = await import('./campfires/lasers.js');
+      if (!dialog.open || film?.active) return;
+      film ??= createLasers(canvas, effects, document.getElementById('film-sound'));
+      film.start(performance.now() / 1000, still.matches);
+      animate();
+    } catch (error) {
+      closeFilm();
+      console.error('Could not start the campfire sequence', error);
+    }
+  });
+  document.getElementById('film-close').addEventListener('click', closeFilm);
+  effects.addEventListener('click', closeFilm);
+  dialog.addEventListener('cancel', event => {
+    event.preventDefault();
+    closeFilm();
+  });
+  dialog.addEventListener('keydown', event => {
+    // Escape belongs to the movie here, leaving the chosen time intact.
+    if (event.key === 'Escape') event.stopPropagation();
+  });
+  document.addEventListener('visibilitychange', () => { if (document.hidden) closeFilm(); });
+  window.addEventListener('pagehide', closeFilm);
+
   // Listen through the transparent page, preserving links, scrolling and selection.
   function targetAt(event) {
-    if (reading || !scene || event.target.closest('a, button, input, textarea, select, .edge-slider')) return;
+    if (reading || !scene || event.target.closest('a, button, input, textarea, select, dialog, .edge-slider')) return;
     const rect = canvas.getBoundingClientRect();
     const x = floor((event.clientX - rect.left) * canvas.width / rect.width);
     const y = floor((event.clientY - rect.top) * canvas.height / rect.height);
@@ -1458,11 +1560,26 @@
 
   // ResizeObserver also paints the first frame after the text has been laid out.
   function layout() {
-    scene = landscape(interacted ? scene?.cat.save() : undefined);
+    if (typeChanged && scene) {
+      const rect = canvas.getBoundingClientRect();
+      // Keep the live footprints, gait and ski tracks. Only a change in
+      // page size requires more terrain below the new last line.
+      if (rect.height !== scene.rect.height || rect.width !== scene.rect.width) {
+        scene = landscape({ ...scene.cat.save(), reflow: true });
+      }
+      const spots = scene.measureTextSpots();
+      if (!interacted) scene.cat.followText(spots, performance.now() / 1000);
+    } else {
+      scene = landscape(interacted ? scene?.cat.save() : undefined);
+    }
+    typeChanged = false;
     animate();
   }
   const resize = new ResizeObserver(layout);
   document.fonts.ready.then(() => { if (!interacted) layout(); });
   resize.observe(document.body);
-  document.querySelectorAll('.home > *').forEach(node => resize.observe(node));
+  // The name can change width without changing the size of its heading.
+  // Recalculate the cat's starting spot and ski placement in that case too.
+  if (nameButton) resize.observe(nameButton);
+  for (const node of home.children) resize.observe(node);
 })();

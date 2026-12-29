@@ -37,6 +37,8 @@ async function lettering() {
   for (const el of document.querySelectorAll('.home, .back, .bookcase')) body.append(el.cloneNode(true));
   body.querySelector('.bookcase')?.classList.add('painted');
   body.querySelector('.gallery')?.remove();
+  // The handwritten homepage loads its two faces on the first name click.
+  const handwritten = body.querySelector('.home.handwritten');
   const css = [];
   for (const sheet of document.styleSheets) {
     if (!sheet.href || new URL(sheet.href).origin !== location.origin) continue;
@@ -48,7 +50,8 @@ async function lettering() {
       const source = rule.style.getPropertyValue('src').match(/url\(["']?([^"')]+)/)?.[1];
       if (!source) continue;
       const font = new URL(source, sheet.href);
-      if (font.origin !== location.origin || !document.querySelector('link[as=font][href="' + source + '"]')) continue;
+      if (font.origin !== location.origin) continue;
+      if (!handwritten && !document.querySelector('link[as=font][href="' + source + '"]')) continue;
       const bytes = new Uint8Array(await (await fetch(font)).arrayBuffer());
       let raw = '';
       for (let i = 0; i < bytes.length; i += 8192) raw += String.fromCharCode(...bytes.subarray(i, i + 8192));
