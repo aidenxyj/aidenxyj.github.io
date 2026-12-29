@@ -547,15 +547,18 @@
 
       // Let the slower trails overlap. Draw every active crossing into
       // one brightness map so the lake sees all of them on the same frame.
-      const interval = 1.5, slowdown = 1.8;
-      const time = still.matches ? .68 * slowdown : elapsed - .5;
+      const interval = 1.5, crossing = 5.4, jitter = .85, fadeEnd = 1.34;
+      const time = still.matches ? .68 * crossing : elapsed - .5;
       if (time < 0) return;
-      const latest = Math.floor(time / interval);
-      for (let n = max(0, latest - 2); n <= latest; n++) {
-        const age = time - n * interval - (n ? noise(n, 912) * .85 : 0);
-        const duration = slowdown * (n ? .65 + noise(n, 389) * .44 : .94);
+      const latest = still.matches ? 0 : Math.floor(time / interval);
+      // Keep even the longest, latest-starting trail until it fades out.
+      const lifetime = jitter + crossing * (.65 + .44) * fadeEnd;
+      const earliest = max(0, Math.ceil((time - lifetime) / interval));
+      for (let n = earliest; n <= latest; n++) {
+        const age = time - n * interval - (n ? noise(n, 912) * jitter : 0);
+        const duration = crossing * (n ? .65 + noise(n, 389) * .44 : .94);
         const t = age / duration;
-        if (age < sinceExit || t > 1.34) continue;
+        if (age < sinceExit || t > fadeEnd) continue;
         if (!light.trail) {
           trail.fill(0);
           light.trail = trail;
